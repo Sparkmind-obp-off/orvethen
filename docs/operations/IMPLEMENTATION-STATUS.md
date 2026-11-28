@@ -1,0 +1,15 @@
+# Implementation Status (evidence-based)
+
+Updated per milestone. "Implemented" means code + passing tests in this repository. Nothing here is deployed.
+
+| Milestone | Status | Evidence |
+|---|---|---|
+| M0 Harness | implemented | package scripts, tsconfig, biome, vitest, ADR-0001 |
+| M1 Control plane | implemented | `src/domain/{access,ventures,organization,audit}.ts`, `test/m1-tenancy.test.ts` |
+| M2 Policy/approval/audit | pending | |
+| M3 Tasks/workflows | pending | |
+| M4 Workforce | pending | |
+| M5 Runtime | pending | |
+| M6 Cockpit | pending | |
+| M7 Capability registry | pending | |
+| M8 Security/acceptance | pending | |

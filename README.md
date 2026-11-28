@@ -81,3 +81,16 @@ Each milestone must be verified against explicit acceptance criteria. No product
 - Manual, reviewable deployment path.
 - Production data changes require explicit founder approval.
 - Secrets never enter source control.
+
+## Local development (M0)
+
+Requirements: Node >= 22.13 (uses built-in `node:sqlite` for tests). No Cloudflare account needed.
+
+```bash
+npm install
+cp .dev.vars.example .dev.vars   # local-only placeholders, never commit real secrets
+npm run check                    # lint + typecheck + tests + web build
+```
+
+Scripts: `lint`, `typecheck`, `test`, `build:web`, `check`, `db:migrate:local`, `dev:local` (local wrangler emulation only; no deploy).
+Architecture decisions: [docs/adr](docs/adr). Implementation status is tracked in [docs/operations/IMPLEMENTATION-STATUS.md](docs/operations/IMPLEMENTATION-STATUS.md).

@@ -1,0 +1,12 @@
+{
+  // LOCAL-ONLY reference configuration. No Cloudflare resource is provisioned by this file.
+  // database_id is a placeholder: `wrangler ... --local` uses a local SQLite emulation (free).
+  // Deploying is out of scope until the founder explicitly approves it.
+  "name": "orvethen",
+  "main": "src/worker.ts",
+  "compatibility_date": "2025-01-01",
+  "assets": { "directory": "./dist/client", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*", "/health"] },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "orvethen-local", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ]
+}
