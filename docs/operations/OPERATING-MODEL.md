@@ -1,5 +1,7 @@
 # Company Operating Model
 
+> Product identity: **ORVETHEN** is the master brand; **OPC Agentic OS** is the flagship product descriptor. See [Brand Identity](../brand/BRAND-IDENTITY.md).
+
 ## 1. Operating cadence
 
 ### Continuous
