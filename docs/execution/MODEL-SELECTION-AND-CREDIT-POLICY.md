@@ -1,10 +1,12 @@
 # Model Selection & Genspark Credit Policy
 
+> Product identity: **ORVETHEN** is the master brand; **OPC Agentic OS** is the flagship product descriptor. See [Brand Identity](../brand/BRAND-IDENTITY.md).
+
 Status: selection recommendation based on public model documentation available on 28 November 2026. The model list and credit prices visible in the user's Genspark account are authoritative for actual availability and spend.
 
 ## 1. Short recommendation
 
-For building OPC Agentic OS in Genspark Code:
+For building ORVETHEN OPC Agentic OS in Genspark Code:
 
 - **Primary coding model: Claude Opus 5.5**, if it appears in the Genspark Code model picker and its displayed credit cost is acceptable. It is explicitly positioned for long-running agentic coding and complex systems engineering.
 - **Cost-controlled implementation fallback: Claude Sonnet 5.5 or GPT-6.2 Sol**, if listed. Use the one with the lower displayed cost that still passes the repository's test/evaluation gate.
@@ -33,7 +35,7 @@ This is not a universal model leaderboard. Tool use, code-editing reliability, c
 
 If two candidate models are close in displayed credit cost, give each the same bounded, read-only task:
 
-"Inspect the OPC-Agentic-OS repository and its architecture documents. Do not modify files. Identify the five highest-risk implementation gaps for M0–M2, cite exact repository paths, and propose a minimal first code slice with tests."
+"Inspect the ORVETHEN ORVETHEN OPC Agentic OS repository and its architecture documents. Do not modify files. Identify the five highest-risk implementation gaps for M0–M2, cite exact repository paths, and propose a minimal first code slice with tests."
 
 Score each output from 0–5 on:
 1. Correct repository understanding.
