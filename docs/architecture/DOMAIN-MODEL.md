@@ -1,5 +1,7 @@
 # Core Domain Model & Data Boundaries
 
+> Product identity: **ORVETHEN** is the master brand; **OPC Agentic OS** is the flagship product descriptor. See [Brand Identity](../brand/BRAND-IDENTITY.md).
+
 ## 1. Modeling rules
 
 - Every entity has a stable opaque identifier; never use a display name as identity.
