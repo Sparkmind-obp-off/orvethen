@@ -1,5 +1,7 @@
 # Role Catalog — Mandates, Outputs & KPIs
 
+> Product identity: **ORVETHEN** is the master brand; **OPC Agentic OS** is the flagship product descriptor. See [Brand Identity](../brand/BRAND-IDENTITY.md).
+
 This catalog defines the work OPC may staff. A title does not create authority. Every activated assignment must instantiate the complete role contract in ORGANIZATION-WORKFORCE.md.
 
 ## Executive roles
