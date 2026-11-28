@@ -1,0 +1,59 @@
+# OPC-Agentic-OS
+
+**A Founder-governed, multi-venture Agentic Company Operating System.**
+
+OPC-Agentic-OS is a greenfield operating system for building and operating multiple ventures through a governed AI-enabled organization: executive leadership, departments, professional roles, dynamic teams, workflows, business intelligence, and a multi-agent workforce.
+
+It is not a bundle of project-specific automations, a chatbot, or a fixed collection of always-on agents. It is the shared operating center through which a founder can direct a portfolio of independent ventures while preserving each venture's identity, strategy, data, finances, permissions, and accountability.
+
+## Product doctrine
+
+1. **Founder sovereignty:** the human founder remains the ultimate owner and authority. AI Co-Founder is a strategic partner role, not a legal co-owner.
+2. **Company-first architecture:** model a real operating company—mandates, departments, jobs, decisions, controls, and measurable outcomes—not just agent personas.
+3. **Multi-venture by design:** one OPC coordinates many ventures; each venture has isolated business context and explicit shared-service boundaries.
+4. **Least autonomy sufficient:** use deterministic software and bounded workflows before autonomous loops. Use multi-agent collaboration only when roles have genuinely distinct mandates, knowledge, permissions, or independently verifiable outputs.
+5. **Dynamic workforce:** roles are persistent organizational contracts; agent instances and teams are created on demand and retired or reused as work changes.
+6. **Evidence before claims:** distinguish proposed, drafted, executed, and independently verified work.
+7. **Human approval for consequential actions:** money movement, purchases, external commitments, public publishing, legal acceptance, destructive operations, production changes, and other high-impact actions require explicit approval unless a separately approved policy says otherwise.
+8. **Rp0-first provider policy:** prefer free/local/open-source/BYOK capabilities. No paid plan, prepaid credit, paid actor, or billable provider call without explicit founder approval.
+9. **Provider independence:** business capabilities are defined independently of vendors. Providers are replaceable adapters, not architectural dependencies.
+10. **No inherited project identity:** OPC is a clean, independent product. Existing ventures may later be onboarded as tenants; they do not define OPC's identity or core architecture.
+
+## Organization and operating layers
+
+1. Founder & Governance
+2. Executive Leadership
+3. Corporate Strategy & Venture Portfolio
+4. Functional Departments
+5. Department and Delivery Management
+6. Professional Workforce & Specialist Roles
+7. Agent Runtime, Models, Tools & Provider Adapters
+8. Control Plane: policy, permissions, approvals, audit, evaluation, recovery, and learning
+
+See [the architecture blueprint](docs/architecture/OPC-ARCHITECTURE.md), [organization and workforce](docs/organization/ORGANIZATION-WORKFORCE.md), [decision and autonomy model](docs/governance/DECISION-AUTONOMY.md), [multi-venture model](docs/platform/MULTI-VENTURE.md), and [provider capability registry](docs/integrations/PROVIDER-CAPABILITIES.md).
+
+## Status
+
+**Stage: Architecture definition / greenfield foundation.**
+
+This repository currently records the product doctrine and target architecture. It does not claim that runtime services, agents, integrations, security controls, or production workflows have already been implemented or verified.
+
+## Initial delivery sequence
+
+- **M0 — Product and governance foundation:** product brief, system boundaries, domain model, organization catalog, role contracts, decision rights, autonomy policy, threat model, and acceptance criteria.
+- **M1 — OPC control plane:** founder workspace, organization/venture registry, role and capability registry, task orchestration, approval queue, audit trail, and evidence ledger.
+- **M2 — Executive and workforce runtime:** bounded executive workflows, role assignment, agent lifecycle, context isolation, evaluation, and recovery.
+- **M3 — Venture operating workspaces:** independent venture goals, plans, products, customers, budgets, metrics, and shared-service allocation.
+- **M4 — Business execution capabilities:** research, product, engineering, GTM, sales, marketing, finance, operations, customer success, and partner workflows.
+- **M5 — Controlled integrations and scale:** provider adapters, observability, cost controls, resilience, security hardening, and measured autonomy expansion.
+
+Each milestone must be verified against explicit acceptance criteria. No production deployment, paid service, external commitment, or irreversible action is implied by this roadmap.
+
+## Repository principles
+
+- Cloudflare-first and BYOK-compatible where practical.
+- No paid resources by default.
+- No GitHub Actions or CI/CD workflow unless explicitly justified and approved.
+- Manual, reviewable deployment path.
+- Production data changes require explicit founder approval.
+- Secrets never enter source control.
