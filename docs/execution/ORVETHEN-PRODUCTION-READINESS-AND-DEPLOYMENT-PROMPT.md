@@ -5,9 +5,10 @@
 **Working branch:** `genspark/opc-development`  
 **Known baseline commit:** `7e96112501c24df2bd7fbabc3d7dc9fa9ccd79c3`  
 **Production domain:** `orvethen.biz.id`  
-**Production Worker:** `orvethen`  
-**Production D1 database target name:** `orvethen-production`  
-**Deployment platform:** Cloudflare Workers + Workers Static Assets + D1, using the founder's Cloudflare BYOK account  
+**Production domain:** `orvethen.biz.id` (owned by founder)  
+**Deployment target:** Cloudflare Pages, Workers, or a Pages + Worker hybrid — decide from the inspected application and Rp0 constraints; none is mandatory by default  
+**Optional preview/platform domains:** `*.pages.dev` and/or `*.workers.dev`, only when useful and safely configured  
+**Production data:** D1 only if required by the selected architecture; preserve the existing database design and name if already provisioned  
 **Budget:** Rp0 additional spend. Existing Genspark credits may be used only if the UI clearly shows the available balance and no purchase/top-up is required.  
 **Authorization:** The founder explicitly authorizes this scoped ORVETHEN production-readiness work, pushing the reviewed result to the working GitHub branch, creating/configuring the necessary Cloudflare production resources on the founder's connected BYOK account, applying safe forward-only production D1 migrations, and deploying the application to `https://orvethen.biz.id` after all gates in this document pass.
 
@@ -142,30 +143,56 @@ Implement real persisted, server-authorized flows for:
 ## D3. Contract reconciliation
 Update `docs/data/DOMAIN-DATA-CONTRACTS.md` to match the actual implemented routes and schemas. Do not implement speculative routes just to match outdated documentation. Clearly label future/planned endpoints separately.
 
-# 9. IMPLEMENTATION PHASE E — PRODUCTION CONFIGURATION
+# 9. IMPLEMENTATION PHASE E — DEPLOYMENT ARCHITECTURE DECISION (PAGES / WORKERS / HYBRID)
 
-Use the repository's existing Wrangler project; do not migrate to Pages. The current application is a Worker with Workers Static Assets and D1.
+**Do not assume Workers is mandatory. Do not assume Pages is mandatory.** Inspect the actual source tree, build output, routes, runtime APIs, authentication middleware, D1 access patterns, static asset delivery and current Wrangler configuration before choosing.
 
-Create a clear production environment configuration in `wrangler.jsonc` (or a separate config only if required by the current Wrangler version):
-- Worker name: `orvethen`
-- Main: `src/worker.ts`
-- Assets directory: existing built client output
-- Production D1 binding: `DB`
-- Production D1 name: `orvethen-production`
-- Production D1 ID: the actual ID returned by Cloudflare after creating or identifying the intended database
-- Production custom domain: `orvethen.biz.id`
-- Disable unnecessary `workers.dev` public exposure for production if the custom domain is sufficient.
-- Keep local development config and local database behavior intact.
-- Use explicit `env.production` separation where appropriate. Never reuse the local placeholder database ID for production.
-- Use only necessary bindings and environment variables. Do not provision R2, Queues, Workflows, KV or Durable Objects unless the implementation demonstrates a requirement and the feature is within Rp0.
+Evaluate these three valid options and record a short Architecture Decision Record with evidence:
 
-The Worker is the origin for the application. Use a Cloudflare Workers Custom Domain for `orvethen.biz.id` when the zone is active. Cloudflare creates the DNS record and certificate for a custom domain; ensure no conflicting CNAME or existing service is overwritten. Configure `www.orvethen.biz.id` only if a safe redirect is deliberately implemented and the hostname can be configured without breaking existing DNS. Root domain is mandatory; www is optional.
+**Option A — Cloudflare Pages**
+- Choose Pages when the product is primarily a frontend/static build and its server-side needs fit Pages Functions.
+- Preserve the `*.pages.dev` project URL as a useful preview/default platform URL.
+- Bind D1 to Pages Functions only if the application needs server-side persistence/API routes.
+- Confirm the current framework/build output and Pages Functions compatibility before selecting.
+- Attach `orvethen.biz.id` as a Pages custom domain only after verifying the zone and DNS state.
 
-If the domain is not an active Cloudflare zone in the connected account:
+**Option B — Cloudflare Workers**
+- Choose a Worker when the existing application is already a Worker application, or its routing/runtime/background requirements genuinely fit Workers better.
+- Workers Static Assets may serve the frontend from the same Worker where appropriate.
+- A `*.workers.dev` hostname is optional; do not enable it merely because the application uses a Worker.
+- Attach `orvethen.biz.id` as a Worker custom domain/route only after verifying the zone, routing and DNS state.
+
+**Option C — Pages frontend + Worker API/backend**
+- Choose a hybrid only when a separate frontend deployment and Worker API provide a concrete benefit that outweighs extra configuration and operational complexity.
+- Keep same-origin routing or explicit CORS/CSRF controls correct; never weaken authentication to make the split work.
+- Pages and Worker domains/hostnames are optional and must be deliberately selected. Avoid exposing a second public API hostname unnecessarily.
+
+Decision rules:
+1. Prefer the smallest architecture that supports all implemented product requirements securely.
+2. Preserve and reuse a working current architecture unless a measured incompatibility or operational reason justifies changing it.
+3. Do not rewrite a working Worker app into Pages, or Pages app into Workers, solely for preference.
+4. Do not deploy the same application twice without a clear need.
+5. Keep `orvethen.biz.id` as the intended production domain regardless of the chosen platform. `*.pages.dev` and `*.workers.dev` are optional platform hostnames, not substitutes for the purchased domain.
+6. Pages Functions execute on the Workers runtime; explain this distinction accurately. Pages is a deployment/product option, not a separate non-Worker JavaScript runtime.
+7. Choose only Cloudflare Free capabilities. Verify current quotas, compatibility and any billing implications before provisioning.
+
+After the ADR, implement the selected architecture with the minimum required config:
+- Pages: exact project/build command/output directory and required Functions bindings.
+- Workers: exact Worker entry point, static assets binding if needed, and only necessary runtime bindings.
+- Hybrid: exact Pages project plus Worker API routing and security boundary.
+- D1 binding/database ID only if the app actually requires D1; never use a placeholder ID in production.
+- Keep local development and tests reproducible.
+- Use `*.pages.dev` and/or `*.workers.dev` only if intentionally retained and protected as appropriate.
+- Do not provision R2, Queues, Workflows, KV or Durable Objects unless a demonstrated requirement exists and the feature is within Rp0.
+
+Use Cloudflare custom domain/route setup appropriate to the selected target. Inspect DNS before mutation. Do not overwrite unrelated A/AAAA/CNAME/MX/TXT records, email routing, verification records or existing services. Configure `www.orvethen.biz.id` only if a safe redirect is deliberately implemented; `www` is optional, root domain is the required production hostname.
+
+If the domain is not an active zone in the connected Cloudflare account:
 - Do not change registrar nameservers or domain ownership settings automatically.
 - Report the exact nameservers Cloudflare requires and ask the founder to update them at the registrar.
-- Do not deploy the app publicly to an alternate domain while waiting.
+- Do not expose the app publicly on an alternate hostname while waiting.
 - Resume once the zone is active.
+
 
 # 10. PRODUCTION D1 SAFETY
 
@@ -237,25 +264,23 @@ If any mandatory gate fails, **do not deploy**. Push safe completed work, preser
 
 # 13. DEPLOYMENT SEQUENCE
 
-Use current Wrangler documentation and the pinned project version. Inspect `wrangler --help` if syntax is uncertain; do not guess flags.
+Use current Cloudflare documentation and the repository's pinned tooling. Inspect the relevant CLI help and dashboard state; do not guess commands or flags. First execute `wrangler whoami` if Wrangler is used, and verify the intended BYOK account.
 
-Expected sequence (adapt to the actual configuration and current Wrangler version):
-1. `wrangler whoami`
-2. Inspect D1 databases and zone/domain status.
-3. Complete Access application and founder allow policy.
-4. Set production non-secret variables and secrets securely.
-5. Create or identify `orvethen-production` D1; record actual database ID.
-6. Export backup if DB already contains data.
-7. Run production migration list/check and apply additive migrations to the remote production DB.
-8. Verify remote schema and migration ledger.
-9. Run the full local check suite and production build.
-10. `wrangler deploy --env production` (or the exact supported command for the repository config).
-11. Verify the deployment version/status and custom domain binding.
-12. Verify `https://orvethen.biz.id` resolves, TLS is valid, Access login is required, unauthorized requests are denied, and authorized founder login reaches the cockpit.
-13. Verify API endpoints reject missing/invalid Access JWT and no dev-auth bypass exists.
-14. Verify database connectivity, health response, audit-chain/anchor verification, rate limiter and critical UI journeys.
-15. Capture deployment ID/version, Worker name, domain, D1 name/ID (ID may be redacted in the public report), migration state and smoke-test evidence.
-16. If any post-deploy smoke test fails, roll back the Worker version using supported Wrangler/Cloudflare deployment controls. Understand that Worker rollback does not roll back D1 data; do not attempt destructive DB rollback. Keep the app protected by Access while recovering.
+1. Inspect existing Pages projects, Workers, D1 databases, routes, custom domains, DNS records, Access applications and current usage/quotas. Do not create duplicates.
+2. Complete the architecture decision (Pages / Workers / hybrid) and record the reason in an ADR.
+3. Confirm founder-only Access protection on the exact production hostname and configure the allow policy.
+4. Set only required production variables and secrets securely.
+5. Create or identify D1 only if required by the selected app architecture; preserve existing database/data and record actual binding IDs.
+6. Export a secure backup if the production DB already contains data.
+7. Apply only reviewed additive migrations after local tests; verify remote schema and migration ledger.
+8. Run the full local check suite and production build for the selected target.
+9. Deploy through the matching supported mechanism: Pages project deployment, Worker deployment, or both for a justified hybrid. No CI/CD.
+10. Bind `orvethen.biz.id` to the selected production entry point using the correct Pages custom-domain or Worker custom-domain/route mechanism.
+11. Retain `*.pages.dev` and/or `*.workers.dev` only when useful and deliberately configured; they are optional and must not bypass Access.
+12. Verify `https://orvethen.biz.id` DNS, TLS, Access challenge, unauthorized denial and founder login.
+13. Verify API authentication, D1 connectivity if used, health response, audit anchor, rate limiter and core UI journeys.
+14. Record selected architecture, deployment target/project/Worker, deployment identifier, domain bindings, D1 state and smoke-test evidence. Redact sensitive IDs in public reports.
+15. If post-deployment smoke tests fail, use the platform-appropriate safe rollback/redeployment procedure. A code rollback does not automatically reverse database migrations; never perform destructive DB rollback without separate approval.
 
 Do not expose database IDs, account IDs, Access AUD values, secrets or internal diagnostic details in the public website or public report.
 
@@ -292,7 +317,7 @@ Report in Indonesian with:
 3. New M9 tasks completed and tests added.
 4. Full test/lint/typecheck/build/audit results.
 5. Cloudflare account identity confirmation (do not expose sensitive IDs).
-6. Worker deployment name/version/status.
+6. Selected platform deployment target (Pages project and/or Worker name/version), deployment ID and status.
 7. Primary URL: `https://orvethen.biz.id`.
 8. Access policy state and founder-only login verification (never disclose tokens).
 9. Production D1 name, migration state, backup evidence and whether it was newly created or pre-existing.
@@ -314,8 +339,8 @@ Use these status words accurately:
 
 # START EXECUTION
 
-Continue from the current remote HEAD of `genspark/opc-development` (known baseline `7e96112501c24df2bd7fbabc3d7dc9fa9ccd79c3`). Do not repeat M0–M8. Implement M9 security/UX/data-contract fixes, run all checks, commit and push. Then, only after every production gate passes and the authenticated Cloudflare BYOK account, active zone, founder Access identity, required secrets and Rp0 quotas are verified, deploy the protected production Worker and D1 to `https://orvethen.biz.id`.
+Continue from the actual remote HEAD of `genspark/opc-development`; do not assume the old baseline SHA is still current and do not repeat M0–M8. Implement the remaining M9 security/UX/data-contract work, run all checks, review and push verified commits to that branch. Then inspect and compare Pages, Workers and hybrid deployment options, select the simplest secure Rp0 architecture based on the real code, and deploy to `https://orvethen.biz.id` only after every mandatory production gate passes and the founder's Cloudflare BYOK account, active zone, Access identity, required secrets and free quotas are verified.
 
-If the founder must provide an email, activate Cloudflare nameservers, create a separate audit-anchor repository/token, or complete any account-only step that cannot be done safely by the connected session, stop and give exact instructions. Do not bypass the requirement.
+Pages is valid; Workers is valid; hybrid is valid when justified. None is mandatory. Preserve `*.pages.dev` and/or `*.workers.dev` only as optional platform hostnames. Never change the registrar nameservers automatically, buy another domain, create paid resources, expose an unauthenticated app, or bypass an unmet gate. If any required founder-only action or account permission is unavailable, stop and give the exact manual step. Do not bypass the requirement.
 
 **END OF ORVETHEN PRODUCTION READINESS & DEPLOYMENT MASTER PROMPT**
