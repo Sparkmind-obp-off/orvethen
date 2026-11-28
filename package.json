@@ -8,7 +8,7 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p web/tsconfig.json",
     "lint": "biome check src test web scripts",
     "format": "biome format --write src test web scripts",
     "test": "vitest run",

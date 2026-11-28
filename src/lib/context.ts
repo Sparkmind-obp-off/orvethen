@@ -30,6 +30,7 @@ export async function resolveCtx(db: Db, clock: Clock, principalId: string, requ
     .prepare(
       `SELECT p.id AS pid, p.type AS type, m.organization_id AS org, m.role AS role
        FROM principals p JOIN memberships m ON m.principal_id = p.id AND m.status = 'active'
+       JOIN organizations o ON o.id = m.organization_id AND o.status = 'active'
        WHERE p.id = ? AND p.status = 'active'`,
     )
     .bind(principalId)

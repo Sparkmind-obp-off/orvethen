@@ -10,6 +10,6 @@ Updated per milestone. "Implemented" means code + passing tests in this reposito
 | M3 Tasks/workflows | implemented | `src/domain/tasks.ts`, `migrations/0003_tasks.sql`, `test/m3-tasks.test.ts` |
 | M4 Workforce | implemented | `src/domain/workforce.ts`, `migrations/0004_workforce.sql`, `test/m4-workforce.test.ts` |
 | M5 Runtime | implemented (mock providers only) | `src/runtime/*`, `migrations/0005_runtime.sql`, `test/m5-runtime.test.ts` |
-| M6 Cockpit | pending | |
+| M6 Cockpit | implemented (API + web client; local only) | `src/api/*`, `src/domain/cockpit.ts`, `web/*`, `test/m6-api.test.ts` |
 | M7 Capability registry | implemented (mock adapters only) | `src/domain/registry.ts`, `src/runtime/capabilities.ts`, `migrations/0006_capabilities.sql`, `test/m7-registry.test.ts` |
 | M8 Security/acceptance | pending | |
