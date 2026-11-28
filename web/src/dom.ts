@@ -26,9 +26,19 @@ export const clear = (el: Element) => el.replaceChildren()
 export function toast(message: string, bad = false) {
   const box = document.getElementById('toasts')
   if (!box) return
-  const t = h('div', { class: bad ? 'toast bad' : 'toast' }, message)
+  while (box.children.length >= 3) box.firstElementChild?.remove()
+  const t = h(
+    'div',
+    { class: bad ? 'toast bad' : 'toast' },
+    h('span', {}, message),
+    h(
+      'button',
+      { class: 'toast-x', type: 'button', 'aria-label': 'Dismiss notification', onclick: () => t.remove() },
+      '\u00d7',
+    ),
+  )
   box.append(t)
-  setTimeout(() => t.remove(), 5000)
+  setTimeout(() => t.remove(), 4000)
 }
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'neutral'

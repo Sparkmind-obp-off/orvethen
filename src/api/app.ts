@@ -197,7 +197,13 @@ export function createApp(cfg: AppConfig) {
     const session = await verifySession(cfg.sessionSecret, getCookie(c, COOKIE), clock())
     if (!session) throw new AppError('unauthenticated', 'Sign in required')
     const ctx = await resolveCtx(cfg.db, clock, session.pid, c.get('requestId'))
-    if (c.req.method !== 'GET' && !limit(`w:${ctx.principalId}`, 120, 60_000, clock().getTime()))
+    const t = clock().getTime()
+    const writing = c.req.method !== 'GET' && c.req.method !== 'HEAD'
+    if (writing && !limit(`w:${ctx.principalId}`, 120, 60_000, t))
+      throw new AppError('rate_limited', 'Too many requests', { retryable: true })
+    // Reads are bounded too: denied reads append audit events, so unbounded reads would let a
+    // low-privilege user flood the ledger.
+    if (!limit(`r:${ctx.principalId}`, 600, 60_000, t))
       throw new AppError('rate_limited', 'Too many requests', { retryable: true })
     c.set('ctx', ctx)
     await next()

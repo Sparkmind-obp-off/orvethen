@@ -337,10 +337,25 @@ textarea {
 .toast {
   background: var(--ink);
   color: var(--paper);
-  padding: 10px 14px;
+  padding: 8px 8px 8px 14px;
   border-radius: 8px;
   max-width: 360px;
   font-size: .9rem;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+.toast-x {
+  font: inherit;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  cursor: pointer;
+  min-width: 32px;
+  min-height: 32px;
+  font-size: 1.2rem;
+  line-height: 1;
 }
 .toast.bad {
   background: var(--bad);
@@ -383,12 +398,42 @@ textarea {
     height: auto;
     border-right: 0;
     border-bottom: 1px solid var(--line);
+    padding: 12px 10px;
+  }
+  .brand-sub {
+    margin-bottom: 8px;
   }
   .nav {
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .nav li {
+    flex: 0 0 auto;
+  }
+  .nav a {
+    white-space: nowrap;
+    padding: 8px 12px;
+    min-height: 40px;
+  }
+  .topbar {
+    padding: 10px 14px;
+  }
+  .banner {
+    padding: 8px 14px;
   }
   main {
-    padding: 16px;
+    padding: 16px 14px;
+  }
+  .toasts {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+  }
+  .toast {
+    max-width: none;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

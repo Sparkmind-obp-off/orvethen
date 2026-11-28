@@ -12,4 +12,4 @@ Updated per milestone. "Implemented" means code + passing tests in this reposito
 | M5 Runtime | implemented (mock providers only) | `src/runtime/*`, `migrations/0005_runtime.sql`, `test/m5-runtime.test.ts` |
 | M6 Cockpit | implemented (API + web client; local only) | `src/api/*`, `src/domain/cockpit.ts`, `web/*`, `test/m6-api.test.ts` |
 | M7 Capability registry | implemented (mock adapters only) | `src/domain/registry.ts`, `src/runtime/capabilities.ts`, `migrations/0006_capabilities.sql`, `test/m7-registry.test.ts` |
-| M8 Security/acceptance | pending | |
+| M8 Security/acceptance | implemented; verdict CONDITIONAL | `docs/security/M8-SECURITY-REVIEW-AND-ACCEPTANCE.md`, `test/m8-security.test.ts` |

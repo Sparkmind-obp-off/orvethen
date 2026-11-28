@@ -386,3 +386,42 @@ describe('M6 tenant isolation over HTTP', () => {
     expect(j.checked).toBeGreaterThan(10)
   })
 })
+
+describe('M8 regression: abuse and hygiene', () => {
+  it('bounds authenticated reads so denied-access audit events cannot flood the ledger', async () => {
+    const m = await login(w.memberId)
+    let limited = false
+    for (let i = 0; i < 650; i++) {
+      const r = await get(`/api/v1/ventures/${w.ventureA}`, m)
+      if (r.status === 429) {
+        limited = true
+        break
+      }
+    }
+    expect(limited).toBe(true)
+    const n = await db
+      .prepare("SELECT COUNT(*) AS n FROM audit_events WHERE decision = 'deny' AND actor_id = ?")
+      .bind(w.memberId)
+      .first<{ n: number }>()
+    expect(n!.n).toBeLessThanOrEqual(601)
+  })
+})
+
+describe('M8 regression: aggregates never cross venture boundaries', () => {
+  it('there is no cross-venture aggregate endpoint, and the cockpit totals are scoped to granted ventures', async () => {
+    const e = await login(w.execId)
+    const j = (await (await get('/api/v1/cockpit', e)).json()) as {
+      ventures: Array<{ venture: { id: string } }>
+      pendingApprovals: number
+    }
+    expect(j.ventures.map((v) => v.venture.id)).toEqual([w.ventureA])
+    expect(j.pendingApprovals).toBe(0) // org-wide approval count is founder-only
+    for (const p of ['/api/v1/aggregate', '/api/v1/portfolio', '/api/v1/usage'])
+      expect((await get(p, e)).status).toBe(404)
+    const aud = await login(w.auditorId)
+    const aj = (await (await get('/api/v1/cockpit', aud)).json()) as {
+      ventures: Array<{ venture: { id: string }; tasks: Record<string, number> }>
+    }
+    expect(aj.ventures.map((v) => v.venture.id)).toEqual([w.ventureA])
+  })
+})

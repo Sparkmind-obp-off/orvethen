@@ -58,9 +58,9 @@ It is not a bundle of project-specific automations, a chatbot or a fixed collect
 
 ## Status
 
-**Stage: Architecture definition / greenfield foundation.**
+**Stage: Local working implementation (M0-M8), not deployed. Acceptance verdict: CONDITIONAL (see docs/security/M8-SECURITY-REVIEW-AND-ACCEPTANCE.md).**
 
-This repository currently records the product doctrine and target architecture. It does not claim that runtime services, agents, integrations, security controls or production workflows have already been implemented or verified.
+The control plane, policy, approvals, audit, task engine, workforce, bounded runtime (mock providers only), provider registry and cockpit are implemented and tested locally with synthetic data. No production identity provider exists, nothing is deployed, and no live provider can be connected.
 
 ## Initial delivery sequence
 
