@@ -1,4 +1,6 @@
 import { createApp } from './api/app'
+import { createIntegrityGuard } from './audit-anchor/guard'
+import { createGithubAnchor } from './audit-anchor/github'
 import { loadConfig, type RawEnv } from './config'
 import { createAccessProvider } from './identity/cloudflare-access'
 import type { Db } from './lib/db'
@@ -25,11 +27,29 @@ export default {
       )
     }
     const db = env.DB as unknown as Db
+    const integrity = createIntegrityGuard({
+      db,
+      clock: () => new Date(),
+      mode: cfg.mode,
+      anchor:
+        cfg.mode === 'production' && cfg.anchor
+          ? {
+              provider: createGithubAnchor({
+                repo: cfg.anchor.repo,
+                token: cfg.anchor.token,
+                branch: cfg.anchor.branch,
+              }),
+              signingKey: cfg.anchor.signingKey,
+            }
+          : null,
+      riskAccepted: cfg.mode === 'production' && cfg.anchorRiskAccepted,
+    })
     if (cfg.mode === 'local') {
       return createApp({
         db,
         sessionSecret: cfg.sessionSecret,
         devAuth: cfg.devAuth,
+        integrity,
         assets: env.ASSETS,
       }).fetch(req)
     }
@@ -37,6 +57,7 @@ export default {
       db,
       sessionSecret: cfg.sessionSecret,
       identity: createAccessProvider({ ...cfg.access, clock: () => new Date() }),
+      integrity,
       assets: env.ASSETS,
     }).fetch(req)
   },

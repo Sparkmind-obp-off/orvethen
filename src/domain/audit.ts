@@ -1,5 +1,6 @@
 import type { Ctx } from '../lib/context'
 import { nowIso } from '../lib/context'
+import type { Db } from '../lib/db'
 import { AppError } from '../lib/errors'
 import { canonicalJson, hashPayload, sha256Hex } from '../lib/hash'
 import { newId } from '../lib/ids'
@@ -116,9 +117,21 @@ export interface ChainVerification {
 export async function verifyAuditChain(ctx: Ctx): Promise<ChainVerification> {
   if (ctx.orgRole !== 'founder' && ctx.orgRole !== 'auditor')
     throw new AppError('forbidden', 'Auditor or founder required')
-  const { results } = await ctx.db
+  return verifyChainForOrg(ctx.db, ctx.orgId)
+}
+
+export async function auditHead(db: Db, orgId: string): Promise<{ seq: number; hash: string } | null> {
+  return db
+    .prepare('SELECT seq, hash FROM audit_events WHERE organization_id = ? ORDER BY seq DESC LIMIT 1')
+    .bind(orgId)
+    .first<{ seq: number; hash: string }>()
+}
+
+/** System-level full-chain verification (no user context). Callers are responsible for authorization. */
+export async function verifyChainForOrg(db: Db, orgId: string): Promise<ChainVerification> {
+  const { results } = await db
     .prepare('SELECT * FROM audit_events WHERE organization_id = ? ORDER BY seq ASC')
-    .bind(ctx.orgId)
+    .bind(orgId)
     .all<AuditRow>()
   let prev = GENESIS
   let expectedSeq = 1

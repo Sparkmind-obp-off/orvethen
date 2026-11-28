@@ -16,9 +16,10 @@ import { seedDemoWorkspace } from '../domain/demo-seed'
 import { listRegistry } from '../domain/registry'
 import { cancel, createTask, dispatch, getTask, listTasks, markReady, type TaskStatus } from '../domain/tasks'
 import { createVenture } from '../domain/ventures'
+import type { IntegrityGuard } from '../audit-anchor/guard'
 import { principalForIdentity } from '../identity/binding'
 import type { IdentityProvider } from '../identity/types'
-import { resolveCtx, type Ctx } from '../lib/context'
+import { requireFounder, resolveCtx, type Ctx } from '../lib/context'
 import { systemClock, type Clock, type Db } from '../lib/db'
 import { AppError } from '../lib/errors'
 import { createD1Limiter, type RateLimiter } from '../lib/rate-limit'
@@ -38,6 +39,8 @@ export interface AppConfig {
   identity?: IdentityProvider
   /** Defaults to the D1-backed cross-isolate limiter. Tests may inject a stub. */
   limiter?: RateLimiter
+  /** External audit-anchor integrity guard. When set, consequential writes are refused if the chain is not trustworthy. */
+  integrity?: IntegrityGuard
   assets?: { fetch(req: Request): Promise<Response> }
 }
 
@@ -246,8 +249,26 @@ export function createApp(cfg: AppConfig) {
     // reads append audit events and unbounded reads would let a low-privilege user flood the ledger.
     if (writing) await enforce('w', ctx.principalId, 120, 60_000, true)
     else await enforce('r', ctx.principalId, 600, 60_000, false)
+    if (writing && cfg.integrity) {
+      // Consequential operations require a trustworthy audit chain: refuse (423) on detected rewrite,
+      // unreachable anchor, or production with no anchor and no recorded risk acceptance.
+      const state = await cfg.integrity.check(ctx.orgId)
+      if (!cfg.integrity.allowsConsequential(state))
+        throw new AppError('integrity_lock', 'Writes are locked: audit integrity cannot be confirmed', {
+          retryable: state.status === 'unavailable',
+          details: { integrity: state.status },
+        })
+    }
     c.set('ctx', ctx)
     await next()
+    if (writing && cfg.integrity && c.res.status < 400) {
+      const p = cfg.integrity.publishIfDue(ctx.orgId)
+      try {
+        c.executionCtx.waitUntil(p)
+      } catch {
+        await p // no execution context (tests / local): run inline, never throws
+      }
+    }
   })
 
   const ctxOf = (c: Context<{ Variables: Vars }>) => c.get('ctx')
@@ -358,6 +379,19 @@ export function createApp(cfg: AppConfig) {
     return c.json({ events: rows })
   })
   app.get('/api/v1/audit/verify', async (c) => c.json(await verifyAuditChain(ctxOf(c))))
+  app.get('/api/v1/audit/anchor', async (c) => {
+    const x = ctxOf(c)
+    if (x.orgRole !== 'founder' && x.orgRole !== 'auditor')
+      throw new AppError('forbidden', 'Auditor or founder required')
+    if (!cfg.integrity) return c.json({ status: 'disabled' })
+    return c.json(await cfg.integrity.check(x.orgId, true))
+  })
+  app.post('/api/v1/audit/anchor/publish', async (c) => {
+    const x = ctxOf(c)
+    requireFounder(x)
+    if (!cfg.integrity) throw new AppError('validation_failed', 'No audit anchor configured')
+    return c.json(await cfg.integrity.publishNow(x.orgId))
+  })
 
   app.get('/api/v1/ventures/:id/authorize-check', async (c) => {
     const v = await authorizeVenture(ctxOf(c), c.req.param('id'), 'venture:read')

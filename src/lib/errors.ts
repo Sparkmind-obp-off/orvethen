@@ -12,6 +12,7 @@ export type ErrorCode =
   | 'budget_exceeded'
   | 'rate_limited'
   | 'unavailable'
+  | 'integrity_lock'
   | 'internal'
 
 const STATUS: Record<ErrorCode, number> = {
@@ -28,6 +29,7 @@ const STATUS: Record<ErrorCode, number> = {
   budget_exceeded: 402,
   rate_limited: 429,
   unavailable: 503,
+  integrity_lock: 423,
   internal: 500,
 }
 

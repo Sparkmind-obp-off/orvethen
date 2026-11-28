@@ -15,6 +15,8 @@ export interface RawEnv {
   ANCHOR_REPO?: string
   ANCHOR_TOKEN?: string
   ANCHOR_BRANCH?: string
+  /** HMAC key (>=32 chars) signing checkpoints. Separate secret from SESSION_SECRET and from ANCHOR_TOKEN. */
+  ANCHOR_SIGNING_KEY?: string
   /** Operator-recorded written acceptance of running without a working anchor. Must be the exact literal. */
   ANCHOR_RISK_ACCEPTED?: string
 }
@@ -31,7 +33,7 @@ export type RuntimeConfig =
       mode: 'production'
       sessionSecret: string
       access: { teamDomain: string; audience: string; allowedEmails: string[] }
-      anchor: { repo: string; token: string; branch: string } | null
+      anchor: { repo: string; token: string; branch: string; signingKey: string } | null
       anchorRiskAccepted: boolean
     }
   | { ok: false; problems: string[] }
@@ -65,10 +67,23 @@ export function loadConfig(env: RawEnv): RuntimeConfig {
     .filter(Boolean)
   if (emails.length === 0 || emails.length > 5 || emails.some((e) => !EMAIL_RE.test(e)))
     problems.push('FOUNDER_EMAILS missing or invalid')
+  // Partial anchor configuration is a misconfiguration, not "no anchor": refuse rather than silently degrade.
+  const anchorParts = [env.ANCHOR_REPO, env.ANCHOR_TOKEN, env.ANCHOR_SIGNING_KEY].filter(Boolean).length
+  if (anchorParts > 0 && anchorParts < 3) problems.push('ANCHOR_* configuration incomplete')
+  if (env.ANCHOR_REPO && !/^[\w.-]+\/[\w.-]+$/.test(env.ANCHOR_REPO)) problems.push('ANCHOR_REPO invalid')
+  if (env.ANCHOR_SIGNING_KEY && env.ANCHOR_SIGNING_KEY.length < 32)
+    problems.push('ANCHOR_SIGNING_KEY too short')
+  if (env.ANCHOR_SIGNING_KEY && env.ANCHOR_SIGNING_KEY === env.SESSION_SECRET)
+    problems.push('ANCHOR_SIGNING_KEY must differ from SESSION_SECRET')
   if (problems.length > 0) return { ok: false, problems }
   const anchor =
-    env.ANCHOR_REPO && env.ANCHOR_TOKEN && /^[\w.-]+\/[\w.-]+$/.test(env.ANCHOR_REPO)
-      ? { repo: env.ANCHOR_REPO, token: env.ANCHOR_TOKEN, branch: env.ANCHOR_BRANCH || 'main' }
+    anchorParts === 3
+      ? {
+          repo: env.ANCHOR_REPO as string,
+          token: env.ANCHOR_TOKEN as string,
+          branch: env.ANCHOR_BRANCH || 'main',
+          signingKey: env.ANCHOR_SIGNING_KEY as string,
+        }
       : null
   return {
     ok: true,
