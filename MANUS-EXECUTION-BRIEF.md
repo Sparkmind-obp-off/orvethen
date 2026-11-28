@@ -1,10 +1,12 @@
-# Manus Execution Brief — OPC Agentic OS
+# Manus Execution Brief — ORVETHEN OPC Agentic OS
+
+> Product identity: **ORVETHEN** is the master brand; **OPC Agentic OS** is the flagship product descriptor. See [Brand Identity](docs/brand/BRAND-IDENTITY.md).
 
 ## Objective
 
-Continue implementation of the independent OPC Agentic OS in this repository:
+Continue implementation of the independent ORVETHEN OPC Agentic OS in this repository:
 
-- Repository: `Sparkmind-obp-off/OPC-Agentic-OS`
+- Repository: `Sparkmind-obp-off/orvethen`
 - Primary branch: `main`
 - Product direction: one shared OPC orchestration and business operating center for multiple independent ventures.
 - Account selection: use the Manus connection named **Primary** when this task is run through the connected Manus integration.
