@@ -49,6 +49,7 @@ It is not a bundle of project-specific automations, a chatbot or a fixed collect
 - [Evaluation plan](docs/evaluation/EVALUATION-PLAN.md)
 - [Delivery roadmap](docs/roadmap/DELIVERY-ROADMAP.md)
 - [Genspark execution workflow](docs/execution/GENSPARK-CODE-SETUP-AND-WORKFLOW.md)
+- [Genspark master system prompt](docs/execution/GENSPARK-MASTER-SYSTEM-PROMPT.md)
 - [Genspark master execution prompt](docs/execution/GENSPARK-MASTER-EXECUTION-PROMPT.md)
 - [Genspark milestone prompts](docs/execution/GENSPARK-MILESTONE-PROMPTS.md)
 - [Model selection and credit policy](docs/execution/MODEL-SELECTION-AND-CREDIT-POLICY.md)
