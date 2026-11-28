@@ -1,5 +1,7 @@
 # Multi-Venture Operating Model
 
+> Product identity: **ORVETHEN** is the master brand; **OPC Agentic OS** is the flagship product descriptor. See [Brand Identity](../brand/BRAND-IDENTITY.md).
+
 ## 1. Core design
 
 One OPC is the shared orchestration center for multiple ventures. Ventures are independent business contexts managed by the same founder-controlled operating system.
