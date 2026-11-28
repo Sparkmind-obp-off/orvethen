@@ -1,5 +1,7 @@
 # Provider-Neutral Capability & Integration Registry
 
+> Product identity: **ORVETHEN** is the master brand; **OPC Agentic OS** is the flagship product descriptor. See [Brand Identity](../brand/BRAND-IDENTITY.md).
+
 ## 1. Provider-independent design
 
 OPC defines business capabilities first and selects providers second. The system must remain functional when a vendor is unavailable, too expensive, disallowed, or replaced.
