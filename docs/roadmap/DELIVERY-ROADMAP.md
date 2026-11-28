@@ -1,5 +1,7 @@
 # Delivery Roadmap
 
+> Product identity: **ORVETHEN** is the master brand; **OPC Agentic OS** is the flagship product descriptor. See [Brand Identity](../brand/BRAND-IDENTITY.md).
+
 ## M0 — Product, governance and architecture foundation
 Deliver:
 - product doctrine and system boundaries
