@@ -1,5 +1,7 @@
 # Security, Privacy and Action Governance
 
+> Product identity: **ORVETHEN** is the master brand; **OPC Agentic OS** is the flagship product descriptor. See [Brand Identity](../brand/BRAND-IDENTITY.md).
+
 Status: mandatory implementation controls.
 
 ## 1. Threat model
