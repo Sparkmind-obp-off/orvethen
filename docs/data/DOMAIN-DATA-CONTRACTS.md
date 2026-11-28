@@ -1,5 +1,7 @@
 # Domain Data Model and API Contracts
 
+> Product identity: **ORVETHEN** is the master brand; **OPC Agentic OS** is the flagship product descriptor. See [Brand Identity](../brand/BRAND-IDENTITY.md).
+
 Status: implementation contract baseline. Physical schema must be delivered as versioned SQL migrations.
 
 ## 1. Tenant and venture scoping
