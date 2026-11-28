@@ -1,8 +1,10 @@
-# OPC-Agentic-OS — Full System Architecture
+# ORVETHEN ORVETHEN OPC Agentic OS — Full System Architecture
+
+> Product identity: **ORVETHEN** is the master brand; **OPC Agentic OS** is the flagship product descriptor. See [Brand Identity](../brand/BRAND-IDENTITY.md).
 
 ## 1. System purpose
 
-OPC-Agentic-OS is the shared operating center for a founder-led portfolio of ventures. It turns founder intent into governed company work: strategy, organization, staffing, plans, execution, evidence, business outcomes, and learning.
+ORVETHEN ORVETHEN OPC Agentic OS is the shared operating center for a founder-led portfolio of ventures. It turns founder intent into governed company work: strategy, organization, staffing, plans, execution, evidence, business outcomes, and learning.
 
 The system must support both:
 - **Company operation:** run the central OPC itself, including governance, shared workforce, shared capabilities, and portfolio oversight.
