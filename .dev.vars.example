@@ -1,5 +1,7 @@
 # Copy to .dev.vars for LOCAL development only. Never commit real secrets.
 # Generate a local value with: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+# Production is the DEFAULT: only the exact value "local" enables development behaviour.
+ORVETHEN_ENV=local
 SESSION_SECRET=replace-with-local-random-hex-at-least-32-chars
-# Enables the synthetic dev login. MUST NOT be set outside local development.
+# Enables the synthetic dev login (loopback hosts only). The production Worker refuses to run if this is set.
 DEV_AUTH=1

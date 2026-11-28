@@ -60,7 +60,9 @@ describe('M8 repository hygiene', () => {
   })
   it('uses only free, open-source runtime dependencies', () => {
     const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
-    expect(Object.keys(pkg.dependencies).sort()).toEqual(['hono', 'zod'])
+    expect(Object.keys(pkg.dependencies).sort()).toEqual(['hono', 'jose', 'zod'])
+    // jose (MIT, zero dependencies) is the only crypto-adjacent runtime dependency; it must stay pinned exactly.
+    expect(pkg.dependencies.jose).toMatch(/^\d+\.\d+\.\d+$/)
   })
 })
 

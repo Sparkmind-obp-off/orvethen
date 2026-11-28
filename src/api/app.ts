@@ -16,6 +16,8 @@ import { seedDemoWorkspace } from '../domain/demo-seed'
 import { listRegistry } from '../domain/registry'
 import { cancel, createTask, dispatch, getTask, listTasks, markReady, type TaskStatus } from '../domain/tasks'
 import { createVenture } from '../domain/ventures'
+import { principalForIdentity } from '../identity/binding'
+import type { IdentityProvider } from '../identity/types'
 import { resolveCtx, type Ctx } from '../lib/context'
 import { systemClock, type Clock, type Db } from '../lib/db'
 import { AppError } from '../lib/errors'
@@ -26,12 +28,17 @@ export interface AppConfig {
   db: Db
   clock?: Clock
   sessionSecret?: string
-  /** Local-only synthetic login. Additionally restricted to loopback hosts at request time. */
+  /** Local-only synthetic login. Additionally restricted to loopback hosts at request time. Ignored when `identity` is set. */
   devAuth?: boolean
+  /**
+   * Production identity. When present the app is in production mode: every request except /health must carry a
+   * valid upstream identity, the cookie/dev-login path is disabled, and dev routes do not exist.
+   */
+  identity?: IdentityProvider
   assets?: { fetch(req: Request): Promise<Response> }
 }
 
-type Vars = { ctx: Ctx; requestId: string }
+type Vars = { ctx: Ctx; requestId: string; principalId?: string }
 const COOKIE = 'orv_session'
 const MAX_BODY = 64 * 1024
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0'])
@@ -125,7 +132,25 @@ export function createApp(cfg: AppConfig) {
     )
   })
 
+  /** Minimal, non-sensitive liveness. Reveals nothing about configuration, account or database. */
   app.get('/health', (c) => c.json({ status: 'ok' }))
+
+  /* ---------- Production identity gate: defence in depth behind Cloudflare Access ---------- */
+  if (cfg.identity) {
+    const idp = cfg.identity
+    app.use('*', async (c, next) => {
+      if (c.req.path === '/health') return next()
+      const r = await idp.authenticate(c.req.raw)
+      if (!r.ok) {
+        if (r.reason === 'email_not_allowed') throw new AppError('forbidden', 'Access denied')
+        throw new AppError('unauthenticated', 'Sign in required')
+      }
+      if (c.req.path.startsWith('/api/')) {
+        c.set('principalId', await principalForIdentity(cfg.db, clock, r.identity, c.get('requestId')))
+      }
+      await next()
+    })
+  }
 
   /* ---------- CSRF + origin defense for every state-changing API request ---------- */
   app.use('/api/*', async (c, next) => {
@@ -142,7 +167,8 @@ export function createApp(cfg: AppConfig) {
     await next()
   })
 
-  const devAllowed = (c: Context) => cfg.devAuth === true && LOOPBACK.has(new URL(c.req.url).hostname)
+  const devAllowed = (c: Context) =>
+    !cfg.identity && cfg.devAuth === true && LOOPBACK.has(new URL(c.req.url).hostname)
 
   /* ---------- Local synthetic login (never active off loopback) ---------- */
   app.get('/api/v1/dev/personas', async (c) => {
@@ -194,9 +220,14 @@ export function createApp(cfg: AppConfig) {
   app.use('/api/v1/*', async (c, next) => {
     const p = c.req.path
     if (p.startsWith('/api/v1/dev/') || p === '/api/v1/logout') return next()
-    const session = await verifySession(cfg.sessionSecret, getCookie(c, COOKIE), clock())
-    if (!session) throw new AppError('unauthenticated', 'Sign in required')
-    const ctx = await resolveCtx(cfg.db, clock, session.pid, c.get('requestId'))
+    let pid = c.get('principalId')
+    if (!cfg.identity) {
+      const session = await verifySession(cfg.sessionSecret, getCookie(c, COOKIE), clock())
+      if (!session) throw new AppError('unauthenticated', 'Sign in required')
+      pid = session.pid
+    }
+    if (!pid) throw new AppError('unauthenticated', 'Sign in required')
+    const ctx = await resolveCtx(cfg.db, clock, pid, c.get('requestId'))
     const t = clock().getTime()
     const writing = c.req.method !== 'GET' && c.req.method !== 'HEAD'
     if (writing && !limit(`w:${ctx.principalId}`, 120, 60_000, t))
