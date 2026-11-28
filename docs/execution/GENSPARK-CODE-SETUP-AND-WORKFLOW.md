@@ -20,9 +20,9 @@ Genspark's official help currently documents that Existing GitHub projects run i
 2. Choose **Existing code** / **Existing GitHub Project**.
 3. Authorize GitHub through Genspark's GitHub tab.
 4. Select exactly `Sparkmind-obp-off/orvethen`.
-5. Select the intended working branch. Prefer a dedicated branch such as `genspark/opc-m0`; do not overwrite `main` or force-push. If branch selection is unavailable, stop and ask before making broad changes.
+5. Select the intended working branch. Prefer a dedicated branch such as `genspark/opc-development`; do not overwrite `main` or force-push. If branch selection is unavailable, stop and ask before making broad changes.
 6. Choose the model using `docs/execution/MODEL-SELECTION-AND-CREDIT-POLICY.md`.
-7. Paste the Master Execution Prompt from `docs/execution/GENSPARK-MASTER-EXECUTION-PROMPT.md`.
+7. Paste the persistent System Prompt from `docs/execution/GENSPARK-MASTER-SYSTEM-PROMPT.md` first, then the Master Execution Prompt from `docs/execution/GENSPARK-MASTER-EXECUTION-PROMPT.md`.
 8. Require a repository inventory and plan before code changes.
 9. Execute only the authorized milestone. Begin with M0; do not jump to autonomous agents or provider integrations.
 10. Run tests and inspect the diff. Push a small checkpoint to GitHub after the milestone and before ending the session.
