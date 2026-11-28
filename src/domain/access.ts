@@ -56,6 +56,30 @@ async function grantedPermissions(ctx: Ctx, ventureId: string): Promise<Set<stri
   return out
 }
 
+/** Narrow permission set an agent INSTANCE holds inside its own venture. No grant administration, no cross-venture reads. */
+const AGENT_INSTANCE_PERMISSIONS: ReadonlySet<Permission> = new Set([
+  'venture:read',
+  'task:read',
+  'task:execute',
+  'approval:request',
+])
+
+/**
+ * An agent acts under its own identity: an ACTIVE, non-retired instance bound to exactly this venture.
+ * It never inherits the supervising human's grants or founder authority.
+ */
+async function agentInstanceInScope(ctx: Ctx, ventureId: string, permission: Permission): Promise<boolean> {
+  if (ctx.actorType !== 'agent' || !ctx.actorInstanceId) return false
+  if (!AGENT_INSTANCE_PERMISSIONS.has(permission)) return false
+  const inst = await ctx.db
+    .prepare(
+      "SELECT 1 AS ok FROM agent_instances WHERE id = ? AND organization_id = ? AND venture_id = ? AND status <> 'retired'",
+    )
+    .bind(ctx.actorInstanceId, ctx.orgId, ventureId)
+    .first()
+  return !!inst
+}
+
 /**
  * Server-side venture authorization. The venture id is DATA to be checked, never trusted.
  * - Missing id: validation_failed (deny by default).
@@ -78,6 +102,7 @@ export async function authorizeVenture(
   if (!venture) throw new AppError('not_found', 'Venture not found')
 
   const isFounder = ctx.orgRole === 'founder' && ctx.actorType === 'human'
+  if (!isFounder && (await agentInstanceInScope(ctx, venture.id, permission))) return venture
   if (!isFounder) {
     const perms = await grantedPermissions(ctx, venture.id)
     if (!perms.has(permission)) {

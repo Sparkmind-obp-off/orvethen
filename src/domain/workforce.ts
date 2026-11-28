@@ -325,7 +325,7 @@ async function assign(
   // Reuse an existing, non-retired, venture-scoped instance with spare capacity; otherwise create one on demand.
   const { results: pool } = await ctx.db
     .prepare(
-      "SELECT * FROM agent_instances WHERE organization_id = ? AND venture_id = ? AND role_id = ? AND candidate_id = ? AND status IN ('active','idle') ORDER BY created_at, id",
+      "SELECT * FROM agent_instances WHERE organization_id = ? AND venture_id = ? AND role_id = ? AND candidate_id = ? AND status IN ('active','idle') ORDER BY created_at, rowid",
     )
     .bind(ctx.orgId, task.venture_id, role.id, cand.id)
     .all<InstanceRow>()
