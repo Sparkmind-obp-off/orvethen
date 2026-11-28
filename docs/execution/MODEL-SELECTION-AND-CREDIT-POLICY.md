@@ -35,7 +35,7 @@ This is not a universal model leaderboard. Tool use, code-editing reliability, c
 
 If two candidate models are close in displayed credit cost, give each the same bounded, read-only task:
 
-"Inspect the ORVETHEN ORVETHEN OPC Agentic OS repository and its architecture documents. Do not modify files. Identify the five highest-risk implementation gaps for M0–M2, cite exact repository paths, and propose a minimal first code slice with tests."
+"Inspect the ORVETHEN OPC Agentic OS repository and its architecture documents. Do not modify files. Identify the five highest-risk implementation gaps for M0–M2, cite exact repository paths, and propose a minimal first code slice with tests."
 
 Score each output from 0–5 on:
 1. Correct repository understanding.
