@@ -1,5 +1,7 @@
 # Cloudflare Reference Architecture
 
+> Product identity: **ORVETHEN** is the master brand; **OPC Agentic OS** is the flagship product descriptor. See [Brand Identity](../brand/BRAND-IDENTITY.md).
+
 Status: proposed implementation baseline; resource provisioning and deployment are not authorized by this document.
 
 ## 1. Deployment topology
