@@ -1,4 +1,6 @@
-# Genspark Milestone Prompts — OPC Agentic OS
+# Genspark Milestone Prompts — ORVETHEN OPC Agentic OS
+
+> Product identity: **ORVETHEN** is the master brand; **OPC Agentic OS** is the flagship product descriptor. See [Brand Identity](../brand/BRAND-IDENTITY.md).
 
 Use these prompts after the Master Execution Prompt has been supplied and Genspark has inspected the repository. One milestone per task. Do not combine multiple milestones into one giant request.
 
