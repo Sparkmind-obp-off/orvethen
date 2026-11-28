@@ -7,7 +7,7 @@ Updated per milestone. "Implemented" means code + passing tests in this reposito
 | M0 Harness | implemented | package scripts, tsconfig, biome, vitest, ADR-0001 |
 | M1 Control plane | implemented | `src/domain/{access,ventures,organization,audit}.ts`, `test/m1-tenancy.test.ts` |
 | M2 Policy/approval/audit | implemented | `src/domain/{policy,approvals,controls}.ts`, `test/m2-policy.test.ts` |
-| M3 Tasks/workflows | pending | |
+| M3 Tasks/workflows | implemented | `src/domain/tasks.ts`, `migrations/0003_tasks.sql`, `test/m3-tasks.test.ts` |
 | M4 Workforce | pending | |
 | M5 Runtime | pending | |
 | M6 Cockpit | pending | |
