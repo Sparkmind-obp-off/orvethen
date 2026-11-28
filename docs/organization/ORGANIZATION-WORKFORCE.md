@@ -1,5 +1,7 @@
 # Organization & Workforce Blueprint
 
+> Product identity: **ORVETHEN** is the master brand; **OPC Agentic OS** is the flagship product descriptor. See [Brand Identity](../brand/BRAND-IDENTITY.md).
+
 ## 1. Organization model
 
 OPC is one central company operating system with multiple venture workspaces. The organization is not a static org chart. It is a governed catalog of responsibilities from which active teams are assembled as needed.
