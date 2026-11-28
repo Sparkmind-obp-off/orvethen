@@ -1,5 +1,7 @@
 # Evaluation & Acceptance Plan
 
+> Product identity: **ORVETHEN** is the master brand; **OPC Agentic OS** is the flagship product descriptor. See [Brand Identity](../brand/BRAND-IDENTITY.md).
+
 ## 1. Evaluation philosophy
 
 A role prompt, successful demo, or green unit test does not prove a company operating system works. Validate the end-to-end behavior, policy enforcement, data isolation, evidence quality and recovery paths.
