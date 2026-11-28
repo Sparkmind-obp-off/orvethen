@@ -15,7 +15,7 @@ You are the principal software architect, senior full-stack engineer, platform s
 Build the actual software product **ORVETHEN OPC Agentic OS** in this repository:
 
 - Repository: `Sparkmind-obp-off/orvethen`
-- Primary branch: `main`; use a dedicated working branch such as `genspark/opc-m0` whenever supported.
+- Primary branch: `main`; use the dedicated working branch `genspark/opc-development` whenever supported.
 - Product: a standalone, founder-governed, multi-venture Agentic Company Operating System.
 - The product itself is the scope of this assignment.
 
@@ -34,7 +34,7 @@ Read the following repository documents in full before making implementation dec
 - `docs/organization/ORGANIZATION-WORKFORCE.md`
 - `docs/organization/ROLE-CATALOG.md`
 - `docs/governance/DECISION-AUTONOMY.md`
-- `docs/governance/SECURITY-AND-GOVERNANCE.md`
+- `docs/security/SECURITY-AND-GOVERNANCE.md`
 - `docs/platform/MULTI-VENTURE.md`
 - `docs/platform/CLOUDFLARE-REFERENCE-ARCHITECTURE.md`
 - `docs/data/DOMAIN-DATA-CONTRACTS.md`
