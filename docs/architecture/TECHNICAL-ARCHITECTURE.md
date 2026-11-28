@@ -1,4 +1,6 @@
-# OPC Agentic OS — Technical Architecture
+# ORVETHEN OPC Agentic OS — Technical Architecture
+
+> Product identity: **ORVETHEN** is the master brand; **OPC Agentic OS** is the flagship product descriptor. See [Brand Identity](../brand/BRAND-IDENTITY.md).
 
 Status: Architecture baseline for implementation; not yet an implemented runtime.
 Owner authority: Founder / repository owner.
@@ -6,7 +8,7 @@ Default operating posture: Rp0-first, fail-closed, approval-gated.
 
 ## 1. Product boundary
 
-OPC Agentic OS is a standalone operating system for one owner coordinating multiple independent ventures through a shared corporate control plane and a dynamically assembled workforce. It is not a bundle of existing ventures and must not depend on any prior venture repository.
+ORVETHEN OPC Agentic OS is a standalone operating system for one owner coordinating multiple independent ventures through a shared corporate control plane and a dynamically assembled workforce. It is not a bundle of existing ventures and must not depend on any prior venture repository.
 
 The platform owns:
 - Organization, role, capability, workforce and venture registries.
