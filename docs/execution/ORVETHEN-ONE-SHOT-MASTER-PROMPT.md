@@ -336,3 +336,16 @@ Never claim production-ready merely because a build passes. Never claim a featur
 Connect only to Sparkmind-obp-off/orvethen on genspark/opc-development. Check the displayed execution/credit estimate first. If it is within the Rp0 authorization and no billable usage is involved, begin repository recovery and proceed through the milestones in sequence in this same task. Do not stop after writing a plan. Build, test, review, checkpoint, push and verify. If the environment cannot safely continue, stop at the last verified checkpoint and report the exact continuation point.
 
 **END OF ONE-SHOT MASTER SYSTEM & EXECUTION PROMPT**
+
+
+---
+
+## Founder-authorized production continuation (2026-11-29)
+
+The founder has now explicitly authorized a scoped continuation for the existing implementation on `genspark/opc-development`: close the remaining M8 production blockers, complete the missing UI/data-contract work, push reviewed commits to that branch, and deploy the protected founder-only production application to `https://orvethen.biz.id` using the founder's Cloudflare BYOK account.
+
+This is a narrow, task-specific override to the earlier default prohibition on deployment. It does not authorize paid usage, public unauthenticated access, CI/CD, unrelated resources, destructive data changes, or other projects. Production deployment remains gated by the security, identity, backup, migration, DNS, Access and Rp0 checks.
+
+**Controlling continuation prompt:** [ORVETHEN Production Readiness, GitHub Push & Cloudflare Deployment Prompt](ORVETHEN-PRODUCTION-READINESS-AND-DEPLOYMENT-PROMPT.md).
+
+If any required identity, account permission, domain-zone activation, secret or external audit-anchor configuration is unavailable, stop safely and report the exact manual step. Never bypass authentication or claim a deployment that was not verified.
