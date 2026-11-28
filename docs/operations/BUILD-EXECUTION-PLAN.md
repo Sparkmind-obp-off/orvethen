@@ -1,4 +1,6 @@
-# OPC Agentic OS — Build Execution Plan
+# ORVETHEN OPC Agentic OS — Build Execution Plan
+
+> Product identity: **ORVETHEN** is the master brand; **OPC Agentic OS** is the flagship product descriptor. See [Brand Identity](../brand/BRAND-IDENTITY.md).
 
 Status: implementation plan  
 Default mode: local development / preview only  
