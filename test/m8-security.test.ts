@@ -91,6 +91,8 @@ describe('M8 migration safety', () => {
       'candidate_competencies',
       'task_dependencies',
       'agent_steps',
+      // Infrastructure only (M9): salted-hash bucket keys + counters, no tenant data. Verified in m9-ratelimit.
+      'rate_limits',
     ])
     for (const t of tables) {
       if (ALLOWED_CHILD.has(t.name)) continue

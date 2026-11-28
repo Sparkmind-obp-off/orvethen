@@ -21,6 +21,7 @@ import type { IdentityProvider } from '../identity/types'
 import { resolveCtx, type Ctx } from '../lib/context'
 import { systemClock, type Clock, type Db } from '../lib/db'
 import { AppError } from '../lib/errors'
+import { createD1Limiter, type RateLimiter } from '../lib/rate-limit'
 import { newId } from '../lib/ids'
 import { signSession, verifySession, SESSION_TTL_SECONDS } from './session'
 
@@ -35,6 +36,8 @@ export interface AppConfig {
    * valid upstream identity, the cookie/dev-login path is disabled, and dev routes do not exist.
    */
   identity?: IdentityProvider
+  /** Defaults to the D1-backed cross-isolate limiter. Tests may inject a stub. */
+  limiter?: RateLimiter
   assets?: { fetch(req: Request): Promise<Response> }
 }
 
@@ -54,21 +57,6 @@ const CSP = [
   "frame-ancestors 'none'",
   "form-action 'self'",
 ].join('; ')
-
-/** Best-effort per-isolate fixed-window limiter. NOT a distributed guarantee; documented in the security review. */
-function makeLimiter() {
-  const hits = new Map<string, { n: number; reset: number }>()
-  return (key: string, limit: number, windowMs: number, now: number): boolean => {
-    if (hits.size > 5_000) for (const [k, v] of hits) if (v.reset <= now) hits.delete(k)
-    const h = hits.get(key)
-    if (!h || h.reset <= now) {
-      hits.set(key, { n: 1, reset: now + windowMs })
-      return true
-    }
-    h.n++
-    return h.n <= limit
-  }
-}
 
 async function readJson(c: Context): Promise<unknown> {
   const len = Number(c.req.header('content-length') ?? 0)
@@ -91,7 +79,33 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
 export function createApp(cfg: AppConfig) {
   const clock = cfg.clock ?? systemClock
-  const limit = makeLimiter()
+  const limiter = cfg.limiter ?? createD1Limiter(cfg.db, clock, { salt: cfg.sessionSecret ?? '' })
+  /**
+   * Enforce a limit. Fail-closed (503) when the limiter storage cannot decide and `failClosed` is set, which is
+   * the case for every state-changing request and for login. Reads fail open (logged): a storage outage must not
+   * lock the founder out of viewing state, and any read that would append audit evidence needs D1 anyway.
+   */
+  const enforce = async (
+    scope: string,
+    subject: string,
+    max: number,
+    windowMs: number,
+    failClosed: boolean,
+  ): Promise<void> => {
+    let d: Awaited<ReturnType<RateLimiter['hit']>>
+    try {
+      d = await limiter.hit(scope, subject, max, windowMs)
+    } catch {
+      if (failClosed) throw new AppError('unavailable', 'Temporarily unavailable', { retryable: true })
+      console.error('rate_limiter_unavailable', scope)
+      return
+    }
+    if (!d.allowed)
+      throw new AppError('rate_limited', 'Too many requests', {
+        retryable: true,
+        details: { retry_after_seconds: d.retryAfterSeconds },
+      })
+  }
   const app = new Hono<{ Variables: Vars }>()
 
   app.use('*', async (c, next) => {
@@ -189,8 +203,7 @@ export function createApp(cfg: AppConfig) {
   })
   app.post('/api/v1/dev/login', async (c) => {
     if (!devAllowed(c)) throw new AppError('not_found', 'Not found')
-    if (!limit(`login:${c.req.header('cf-connecting-ip') ?? 'local'}`, 30, 60_000, clock().getTime()))
-      throw new AppError('rate_limited', 'Too many attempts', { retryable: true })
+    await enforce('login', c.req.header('cf-connecting-ip') ?? 'local', 30, 60_000, true)
     if (!cfg.sessionSecret) throw new AppError('internal', 'Session secret not configured')
     const principalId = str(obj(await readJson(c)).principalId)
     await resolveCtx(cfg.db, clock, principalId, c.get('requestId')) // must be a real active principal
@@ -228,14 +241,11 @@ export function createApp(cfg: AppConfig) {
     }
     if (!pid) throw new AppError('unauthenticated', 'Sign in required')
     const ctx = await resolveCtx(cfg.db, clock, pid, c.get('requestId'))
-    const t = clock().getTime()
     const writing = c.req.method !== 'GET' && c.req.method !== 'HEAD'
-    if (writing && !limit(`w:${ctx.principalId}`, 120, 60_000, t))
-      throw new AppError('rate_limited', 'Too many requests', { retryable: true })
-    // Reads are bounded too: denied reads append audit events, so unbounded reads would let a
-    // low-privilege user flood the ledger.
-    if (!limit(`r:${ctx.principalId}`, 600, 60_000, t))
-      throw new AppError('rate_limited', 'Too many requests', { retryable: true })
+    // One D1 write per request: writes and reads use separate buckets. Reads are bounded too, because denied
+    // reads append audit events and unbounded reads would let a low-privilege user flood the ledger.
+    if (writing) await enforce('w', ctx.principalId, 120, 60_000, true)
+    else await enforce('r', ctx.principalId, 600, 60_000, false)
     c.set('ctx', ctx)
     await next()
   })

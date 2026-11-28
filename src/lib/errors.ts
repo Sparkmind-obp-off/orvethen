@@ -11,6 +11,7 @@ export type ErrorCode =
   | 'invalid_transition'
   | 'budget_exceeded'
   | 'rate_limited'
+  | 'unavailable'
   | 'internal'
 
 const STATUS: Record<ErrorCode, number> = {
@@ -26,6 +27,7 @@ const STATUS: Record<ErrorCode, number> = {
   invalid_transition: 409,
   budget_exceeded: 402,
   rate_limited: 429,
+  unavailable: 503,
   internal: 500,
 }
 
