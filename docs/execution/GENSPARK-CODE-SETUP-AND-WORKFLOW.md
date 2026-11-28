@@ -1,12 +1,14 @@
 # Genspark Code — Repository Execution Workflow
 
+> Product identity: **ORVETHEN** is the master brand; **OPC Agentic OS** is the flagship product descriptor. See [Brand Identity](../brand/BRAND-IDENTITY.md).
+
 Status: approved tool-selection guidance; not an execution receipt.  
-Target repository: `Sparkmind-obp-off/OPC-Agentic-OS`  
-Target product: OPC Agentic OS only.
+Target repository: `Sparkmind-obp-off/orvethen`  
+Target product: ORVETHEN OPC Agentic OS only.
 
 ## 1. Use the correct Genspark product
 
-Use **Genspark Code → Existing code → Existing GitHub Project**. Connect the GitHub repository `Sparkmind-obp-off/OPC-Agentic-OS`.
+Use **Genspark Code → Existing code → Existing GitHub Project**. Connect the GitHub repository `Sparkmind-obp-off/orvethen`.
 
 Do not use AI Chat as the primary implementation surface. AI Chat can help critique prompts or explain design, but the implementation needs the Code workspace that can inspect files, edit a repository, run scripts and tests, and push changes.
 
@@ -17,7 +19,7 @@ Genspark's official help currently documents that Existing GitHub projects run i
 1. Open Genspark Code.
 2. Choose **Existing code** / **Existing GitHub Project**.
 3. Authorize GitHub through Genspark's GitHub tab.
-4. Select exactly `Sparkmind-obp-off/OPC-Agentic-OS`.
+4. Select exactly `Sparkmind-obp-off/orvethen`.
 5. Select the intended working branch. Prefer a dedicated branch such as `genspark/opc-m0`; do not overwrite `main` or force-push. If branch selection is unavailable, stop and ask before making broad changes.
 6. Choose the model using `docs/execution/MODEL-SELECTION-AND-CREDIT-POLICY.md`.
 7. Paste the Master Execution Prompt from `docs/execution/GENSPARK-MASTER-EXECUTION-PROMPT.md`.
