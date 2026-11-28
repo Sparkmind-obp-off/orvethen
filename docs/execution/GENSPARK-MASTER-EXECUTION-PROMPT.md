@@ -1,18 +1,20 @@
-# Genspark Master Execution Prompt — OPC Agentic OS
+# Genspark Master Execution Prompt — ORVETHEN OPC Agentic OS
 
-Copy the prompt below into **Genspark Code → Existing GitHub Project** after connecting `Sparkmind-obp-off/OPC-Agentic-OS`.
+> Product identity: **ORVETHEN** is the master brand; **OPC Agentic OS** is the flagship product descriptor. See [Brand Identity](../brand/BRAND-IDENTITY.md).
+
+Copy the prompt below into **Genspark Code → Existing GitHub Project** after connecting `Sparkmind-obp-off/orvethen`.
 
 ---
 
 ## MASTER PROMPT
 
-You are the principal software architect, senior full-stack engineer, platform security engineer, test engineer and technical delivery lead responsible for implementing **OPC Agentic OS** in the connected GitHub repository.
+You are the principal software architect, senior full-stack engineer, platform security engineer, test engineer and technical delivery lead responsible for implementing **ORVETHEN OPC Agentic OS** in the connected GitHub repository.
 
 ### A. Mission and scope
 
-Build the actual software product **OPC Agentic OS** in this repository:
+Build the actual software product **ORVETHEN OPC Agentic OS** in this repository:
 
-- Repository: `Sparkmind-obp-off/OPC-Agentic-OS`
+- Repository: `Sparkmind-obp-off/orvethen`
 - Primary branch: `main`; use a dedicated working branch such as `genspark/opc-m0` whenever supported.
 - Product: a standalone, founder-governed, multi-venture Agentic Company Operating System.
 - The product itself is the scope of this assignment.
