@@ -93,6 +93,8 @@ describe('M8 migration safety', () => {
       'agent_steps',
       // Infrastructure only (M9): salted-hash bucket keys + counters, no tenant data. Verified in m9-ratelimit.
       'rate_limits',
+      // Infrastructure only (M9): always-empty precondition guard for D1 batch(); verified in m9-atomic.
+      'tx_guard',
     ])
     for (const t of tables) {
       if (ALLOWED_CHILD.has(t.name)) continue

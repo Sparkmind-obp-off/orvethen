@@ -1,6 +1,6 @@
 import type { Ctx } from '../lib/context'
 import { nowIso } from '../lib/context'
-import type { Db } from '../lib/db'
+import type { Db, Stmt } from '../lib/db'
 import { AppError } from '../lib/errors'
 import { canonicalJson, hashPayload, sha256Hex } from '../lib/hash'
 import { newId } from '../lib/ids'
@@ -45,18 +45,30 @@ function chainBody(r: Omit<AuditRow, 'hash'>) {
   return canonicalJson(r)
 }
 
-export async function appendAudit(ctx: Ctx, input: AuditInput): Promise<AuditRow> {
-  const payloadHash = input.payload === undefined ? null : await hashPayload(input.payload)
-  for (let attempt = 0; attempt < 8; attempt++) {
-    const last = await ctx.db
-      .prepare('SELECT seq, hash FROM audit_events WHERE organization_id = ? ORDER BY seq DESC LIMIT 1')
-      .bind(ctx.orgId)
-      .first<{ seq: number; hash: string }>()
+/**
+ * Build INSERT statements for one or more audit events chained from the CURRENT head, without executing them.
+ * Used to commit audit evidence in the SAME D1 batch as the state change it describes (see commit()).
+ * If another writer appends first, the batch fails on UNIQUE(organization_id, seq) and commit() rebuilds.
+ */
+export async function buildAuditStatements(
+  ctx: Ctx,
+  inputs: AuditInput[],
+): Promise<{ stmts: Stmt[]; rows: AuditRow[] }> {
+  const last = await ctx.db
+    .prepare('SELECT seq, hash FROM audit_events WHERE organization_id = ? ORDER BY seq DESC LIMIT 1')
+    .bind(ctx.orgId)
+    .first<{ seq: number; hash: string }>()
+  let seq = last?.seq ?? 0
+  let prev = last?.hash ?? GENESIS
+  const stmts: Stmt[] = []
+  const rows: AuditRow[] = []
+  for (const input of inputs) {
+    const payloadHash = input.payload === undefined ? null : await hashPayload(input.payload)
     const base: Omit<AuditRow, 'hash'> = {
       id: newId('aud', ctx.clock()),
       organization_id: ctx.orgId,
       venture_id: input.ventureId ?? null,
-      seq: (last?.seq ?? 0) + 1,
+      seq: ++seq,
       actor_id: ctx.actorInstanceId ?? ctx.principalId,
       actor_type: ctx.actorType,
       action: input.action,
@@ -68,11 +80,13 @@ export async function appendAudit(ctx: Ctx, input: AuditInput): Promise<AuditRow
       evidence_ref: input.evidenceRef ?? null,
       request_id: ctx.requestId,
       occurred_at: nowIso(ctx),
-      prev_hash: last?.hash ?? GENESIS,
+      prev_hash: prev,
     }
     const hash = await sha256Hex(chainBody(base))
-    try {
-      await ctx.db
+    prev = hash
+    rows.push({ ...base, hash })
+    stmts.push(
+      ctx.db
         .prepare(
           `INSERT INTO audit_events (id, organization_id, venture_id, seq, actor_id, actor_type, action, target_type,
              target_id, decision, approval_id, payload_hash, evidence_ref, request_id, occurred_at, prev_hash, hash)
@@ -96,9 +110,19 @@ export async function appendAudit(ctx: Ctx, input: AuditInput): Promise<AuditRow
           base.occurred_at,
           base.prev_hash,
           hash,
-        )
-        .run()
-      return { ...base, hash }
+        ),
+    )
+  }
+  return { stmts, rows }
+}
+
+/** Append a single audit event (its own atomic statement). For state changes use commit() instead. */
+export async function appendAudit(ctx: Ctx, input: AuditInput): Promise<AuditRow> {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const { stmts, rows } = await buildAuditStatements(ctx, [input])
+    try {
+      await (stmts[0] as Stmt).run()
+      return rows[0] as AuditRow
     } catch (e) {
       if (!/UNIQUE|constraint/i.test(String(e))) throw e
       // sequence race: retry with fresh head

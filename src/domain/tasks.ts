@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { Stmt } from '../lib/db'
 import type { Ctx } from '../lib/context'
 import { nowIso } from '../lib/context'
 import { AppError } from '../lib/errors'
@@ -6,6 +7,7 @@ import { hashPayload } from '../lib/hash'
 import { newId } from '../lib/ids'
 import { authorizeVenture } from './access'
 import { appendAudit } from './audit'
+import { commit, guard } from './atomic'
 import { authorizeAction, evaluateForCtx } from './approvals'
 import { haltState } from './controls'
 import { LEVELS, type Level } from './policy'
@@ -132,20 +134,32 @@ async function move(
     throw new AppError('invalid_transition', `Cannot move task from ${t.status} to ${to}`)
   const cols = Object.keys(set)
   const sql = `UPDATE tasks SET status = ?, version = version + 1, updated_at = ?${cols.map((c) => `, ${c} = ?`).join('')} WHERE id = ? AND status = ? AND version = ?`
-  const r = await ctx.db
-    .prepare(sql)
-    .bind(to, nowIso(ctx), ...cols.map((c) => set[c] ?? null), t.id, t.status, t.version)
-    .run()
-  if (r.meta.changes !== 1)
-    throw new AppError('conflict', 'Task was modified concurrently', { retryable: true })
-  await appendAudit(ctx, {
-    ventureId: t.venture_id,
-    action: audit,
-    targetType: 'task',
-    targetId: t.id,
-    decision: 'n/a',
-    evidenceRef: `${t.status}->${to}`,
-  })
+  // Optimistic transition + audit in ONE atomic batch. The guard re-checks status AND version inside the
+  // transaction, so a concurrent mover causes a clean conflict and neither the update nor the audit row persists.
+  await commit(
+    ctx,
+    [
+      guard(
+        ctx.db,
+        'EXISTS (SELECT 1 FROM tasks WHERE id = ? AND status = ? AND version = ?)',
+        t.id,
+        t.status,
+        t.version,
+      ),
+      ctx.db
+        .prepare(sql)
+        .bind(to, nowIso(ctx), ...cols.map((c) => set[c] ?? null), t.id, t.status, t.version),
+    ],
+    {
+      ventureId: t.venture_id,
+      action: audit,
+      targetType: 'task',
+      targetId: t.id,
+      decision: 'n/a',
+      evidenceRef: `${t.status}->${to}`,
+    },
+    { conflictMessage: 'Task was modified concurrently' },
+  )
   return load(ctx, t.id)
 }
 
@@ -208,8 +222,9 @@ export async function createTask(ctx: Ctx, raw: unknown): Promise<{ task: TaskRo
   })
   const id = newId('tsk', ctx.clock())
   const ts = nowIso(ctx)
-  try {
-    await ctx.db
+  for (const dep of i.dependsOn) await assertNoCycle(ctx, id, dep)
+  const stmts: Stmt[] = [
+    ctx.db
       .prepare(
         `INSERT INTO tasks (id, organization_id, venture_id, title, goal, priority, action_type, payload_json, payload_hash, risk_class,
            estimated_cost_units, requires_review, idempotency_key, created_by, deadline_at, max_attempts, created_at, updated_at)
@@ -234,28 +249,29 @@ export async function createTask(ctx: Ctx, raw: unknown): Promise<{ task: TaskRo
         i.maxAttempts,
         ts,
         ts,
-      )
-      .run()
+      ),
+  ]
+  // Dependencies commit in the same batch as the task: no task without its declared dependencies.
+  for (const dep of i.dependsOn)
+    stmts.push(
+      ctx.db
+        .prepare('INSERT INTO task_dependencies (task_id, depends_on_task_id) VALUES (?,?)')
+        .bind(id, dep),
+    )
+  try {
+    await commit(ctx, stmts, {
+      ventureId: i.ventureId,
+      action: 'task.create',
+      targetType: 'task',
+      targetId: id,
+      decision: 'allow',
+      payload: { hash },
+    })
   } catch (e) {
-    if (/UNIQUE/i.test(String(e)))
+    if (/UNIQUE/i.test(String(e)) && /tasks\./i.test(String(e)))
       throw new AppError('conflict', 'Concurrent duplicate create', { retryable: true })
     throw e
   }
-  for (const dep of i.dependsOn) {
-    await assertNoCycle(ctx, id, dep)
-    await ctx.db
-      .prepare('INSERT INTO task_dependencies (task_id, depends_on_task_id) VALUES (?,?)')
-      .bind(id, dep)
-      .run()
-  }
-  await appendAudit(ctx, {
-    ventureId: i.ventureId,
-    action: 'task.create',
-    targetType: 'task',
-    targetId: id,
-    decision: 'allow',
-    payload: { hash },
-  })
   return { task: await load(ctx, id), replayed: false }
 }
 
@@ -284,18 +300,24 @@ export async function addDependency(ctx: Ctx, taskId: string, dependsOn: string)
   if (d.venture_id !== t.venture_id)
     throw new AppError('validation_failed', 'Dependency must be in the same venture')
   await assertNoCycle(ctx, taskId, dependsOn)
-  await ctx.db
-    .prepare('INSERT OR IGNORE INTO task_dependencies (task_id, depends_on_task_id) VALUES (?,?)')
-    .bind(taskId, dependsOn)
-    .run()
-  await appendAudit(ctx, {
-    ventureId: t.venture_id,
-    action: 'task.dependency',
-    targetType: 'task',
-    targetId: taskId,
-    decision: 'n/a',
-    evidenceRef: dependsOn,
-  })
+  await commit(
+    ctx,
+    [
+      guard(ctx.db, "EXISTS (SELECT 1 FROM tasks WHERE id = ? AND status IN ('draft','ready'))", taskId),
+      ctx.db
+        .prepare('INSERT OR IGNORE INTO task_dependencies (task_id, depends_on_task_id) VALUES (?,?)')
+        .bind(taskId, dependsOn),
+    ],
+    {
+      ventureId: t.venture_id,
+      action: 'task.dependency',
+      targetType: 'task',
+      targetId: taskId,
+      decision: 'n/a',
+      evidenceRef: dependsOn,
+    },
+    { conflictMessage: 'Task was dispatched concurrently; dependencies are frozen' },
+  )
 }
 
 export async function blockers(ctx: Ctx, taskId: string): Promise<Array<{ id: string; status: TaskStatus }>> {

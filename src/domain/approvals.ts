@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { Stmt } from '../lib/db'
 import type { Ctx } from '../lib/context'
 import { nowIso, requireFounder } from '../lib/context'
 import { AppError } from '../lib/errors'
@@ -6,6 +7,7 @@ import { canonicalJson, hashPayload } from '../lib/hash'
 import { newId } from '../lib/ids'
 import { authorizeVenture } from './access'
 import { appendAudit } from './audit'
+import { commit, guard } from './atomic'
 import { haltState } from './controls'
 import { ACTION_CATALOG, LEVELS, evaluatePolicy, type Level, type PolicyDecision, type Risk } from './policy'
 
@@ -103,41 +105,45 @@ export async function requestApproval(ctx: Ctx, raw: unknown): Promise<ApprovalR
   const hash = await hashPayload(req.payload ?? null)
   const id = newId('apr', ctx.clock())
   const expires = new Date(ctx.clock().getTime() + req.ttlMinutes * 60_000).toISOString()
-  await ctx.db
-    .prepare(
-      `INSERT INTO approvals (id, organization_id, venture_id, action_type, target_type, target_id, payload_hash, payload_json,
-        rationale, risk_class, autonomy_level, estimated_cost_units, recovery_plan, nonce, requested_by, expires_at, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    )
-    .bind(
-      id,
-      ctx.orgId,
-      req.ventureId,
-      req.actionType,
-      req.targetType,
-      req.targetId,
-      hash,
-      canonicalJson(req.payload ?? null),
-      req.rationale,
-      decision.risk,
-      decision.level,
-      req.estimatedCostUnits,
-      req.recoveryPlan,
-      newId('non', ctx.clock()),
-      ctx.principalId,
-      expires,
-      nowIso(ctx),
-    )
-    .run()
-  await appendAudit(ctx, {
-    ventureId: req.ventureId,
-    action: 'approval.request',
-    targetType: 'approval',
-    targetId: id,
-    decision: 'approval_required',
-    approvalId: id,
-    payload: { hash, actionType: req.actionType },
-  })
+  await commit(
+    ctx,
+    [
+      ctx.db
+        .prepare(
+          `INSERT INTO approvals (id, organization_id, venture_id, action_type, target_type, target_id, payload_hash, payload_json,
+                rationale, risk_class, autonomy_level, estimated_cost_units, recovery_plan, nonce, requested_by, expires_at, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        )
+        .bind(
+          id,
+          ctx.orgId,
+          req.ventureId,
+          req.actionType,
+          req.targetType,
+          req.targetId,
+          hash,
+          canonicalJson(req.payload ?? null),
+          req.rationale,
+          decision.risk,
+          decision.level,
+          req.estimatedCostUnits,
+          req.recoveryPlan,
+          newId('non', ctx.clock()),
+          ctx.principalId,
+          expires,
+          nowIso(ctx),
+        ),
+    ],
+    {
+      ventureId: req.ventureId,
+      action: 'approval.request',
+      targetType: 'approval',
+      targetId: id,
+      decision: 'approval_required',
+      approvalId: id,
+      payload: { hash, actionType: req.actionType },
+    },
+  )
   return (await getApproval(ctx, id))!
 }
 
@@ -178,36 +184,41 @@ export async function decideApproval(
   if (!a) throw new AppError('not_found', 'Approval not found')
   if (a.status !== 'submitted') throw new AppError('conflict', `Approval is already ${a.status}`)
   if (a.expires_at <= nowIso(ctx)) {
-    await ctx.db
-      .prepare("UPDATE approvals SET status='expired' WHERE id = ? AND status='submitted'")
-      .bind(id)
-      .run()
-    await appendAudit(ctx, {
-      ventureId: a.venture_id,
-      action: 'approval.expire',
-      targetType: 'approval',
-      targetId: id,
-      decision: 'deny',
-      approvalId: id,
-    })
+    await commit(
+      ctx,
+      [ctx.db.prepare("UPDATE approvals SET status='expired' WHERE id = ? AND status='submitted'").bind(id)],
+      {
+        ventureId: a.venture_id,
+        action: 'approval.expire',
+        targetType: 'approval',
+        targetId: id,
+        decision: 'deny',
+        approvalId: id,
+      },
+    )
     throw new AppError('approval_invalid', 'Approval request expired')
   }
-  const r = await ctx.db
-    .prepare(
-      "UPDATE approvals SET status = ?, decided_by = ?, decision_reason = ?, decided_at = ? WHERE id = ? AND status = 'submitted'",
-    )
-    .bind(decision, ctx.principalId, reason, nowIso(ctx), id)
-    .run()
-  if (r.meta.changes !== 1) throw new AppError('conflict', 'Approval changed concurrently')
-  await appendAudit(ctx, {
-    ventureId: a.venture_id,
-    action: `approval.${decision}`,
-    targetType: 'approval',
-    targetId: id,
-    decision: decision === 'approved' ? 'allow' : 'deny',
-    approvalId: id,
-    payload: { reason },
-  })
+  await commit(
+    ctx,
+    [
+      guard(ctx.db, "EXISTS (SELECT 1 FROM approvals WHERE id = ? AND status = 'submitted')", id),
+      ctx.db
+        .prepare(
+          "UPDATE approvals SET status = ?, decided_by = ?, decision_reason = ?, decided_at = ? WHERE id = ? AND status = 'submitted'",
+        )
+        .bind(decision, ctx.principalId, reason, nowIso(ctx), id),
+    ],
+    {
+      ventureId: a.venture_id,
+      action: `approval.${decision}`,
+      targetType: 'approval',
+      targetId: id,
+      decision: decision === 'approved' ? 'allow' : 'deny',
+      approvalId: id,
+      payload: { reason },
+    },
+    { conflictMessage: 'Approval changed concurrently' },
+  )
   return (await getApproval(ctx, id))!
 }
 
@@ -240,14 +251,16 @@ export async function consumeApproval(
   await authorizeVenture(ctx, a.venture_id, 'task:execute')
 
   const fail = async (msg: string, invalidate: boolean): Promise<never> => {
-    if (invalidate)
-      await ctx.db
-        .prepare(
-          "UPDATE approvals SET status='invalidated' WHERE id = ? AND status IN ('submitted','approved')",
-        )
-        .bind(a.id)
-        .run()
-    await appendAudit(ctx, {
+    const stmts: Stmt[] = invalidate
+      ? [
+          ctx.db
+            .prepare(
+              "UPDATE approvals SET status='invalidated' WHERE id = ? AND status IN ('submitted','approved')",
+            )
+            .bind(a.id),
+        ]
+      : []
+    await commit(ctx, stmts, {
       ventureId: a.venture_id,
       action: 'approval.consume',
       targetType: 'approval',
@@ -296,22 +309,34 @@ export async function consumeApproval(
     })
     throw new AppError('kill_switch_active', 'Execution halted by kill switch')
   }
-  const r = await ctx.db
-    .prepare(
-      "UPDATE approvals SET status='consumed', consumed_at = ?, consumed_idempotency_key = ? WHERE id = ? AND status='approved'",
+  // Consume + audit atomically. The guard makes a concurrent double-consume fail the WHOLE batch, so a replay
+  // can never produce a second "allow" audit row or a second execution grant.
+  try {
+    await commit(
+      ctx,
+      [
+        guard(ctx.db, "EXISTS (SELECT 1 FROM approvals WHERE id = ? AND status = 'approved')", a.id),
+        ctx.db
+          .prepare(
+            "UPDATE approvals SET status='consumed', consumed_at = ?, consumed_idempotency_key = ? WHERE id = ? AND status='approved'",
+          )
+          .bind(nowIso(ctx), input.idempotencyKey, a.id),
+      ],
+      {
+        ventureId: a.venture_id,
+        action: 'approval.consume',
+        targetType: 'approval',
+        targetId: a.id,
+        decision: 'allow',
+        approvalId: a.id,
+        payload: { idempotencyKey: input.idempotencyKey },
+      },
     )
-    .bind(nowIso(ctx), input.idempotencyKey, a.id)
-    .run()
-  if (r.meta.changes !== 1) return fail('Approval already consumed (replay rejected)', false)
-  await appendAudit(ctx, {
-    ventureId: a.venture_id,
-    action: 'approval.consume',
-    targetType: 'approval',
-    targetId: a.id,
-    decision: 'allow',
-    approvalId: a.id,
-    payload: { idempotencyKey: input.idempotencyKey },
-  })
+  } catch (e) {
+    if (e instanceof AppError && e.code === 'conflict')
+      return fail('Approval already consumed (replay rejected)', false)
+    throw e
+  }
   return { approval: (await getApproval(ctx, a.id))!, replayed: false }
 }
 
@@ -345,49 +370,63 @@ export async function createDelegation(ctx: Ctx, raw: unknown): Promise<{ id: st
     .first()
   if (!g) throw new AppError('not_found', 'Grantee not found')
   const id = newId('dlg', ctx.clock())
-  await ctx.db
-    .prepare(
-      'INSERT INTO delegations (id, organization_id, venture_id, grantee_principal_id, action_type, max_cost_units, max_uses, expires_at, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
-    )
-    .bind(
-      id,
-      ctx.orgId,
-      d.ventureId,
-      d.granteePrincipalId,
-      d.actionType,
-      d.maxCostUnits,
-      d.maxUses,
-      d.expiresAt,
-      ctx.principalId,
-      nowIso(ctx),
-    )
-    .run()
-  await appendAudit(ctx, {
-    ventureId: d.ventureId,
-    action: 'delegation.create',
-    targetType: 'delegation',
-    targetId: id,
-    decision: 'allow',
-    payload: d,
-  })
+  await commit(
+    ctx,
+    [
+      ctx.db
+        .prepare(
+          'INSERT INTO delegations (id, organization_id, venture_id, grantee_principal_id, action_type, max_cost_units, max_uses, expires_at, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        )
+        .bind(
+          id,
+          ctx.orgId,
+          d.ventureId,
+          d.granteePrincipalId,
+          d.actionType,
+          d.maxCostUnits,
+          d.maxUses,
+          d.expiresAt,
+          ctx.principalId,
+          nowIso(ctx),
+        ),
+    ],
+    {
+      ventureId: d.ventureId,
+      action: 'delegation.create',
+      targetType: 'delegation',
+      targetId: id,
+      decision: 'allow',
+      payload: d,
+    },
+  )
   return { id }
 }
 
 export async function revokeDelegation(ctx: Ctx, id: string): Promise<void> {
   requireFounder(ctx)
-  const r = await ctx.db
-    .prepare(
-      'UPDATE delegations SET revoked_at = ? WHERE id = ? AND organization_id = ? AND revoked_at IS NULL',
+  try {
+    await commit(
+      ctx,
+      [
+        guard(
+          ctx.db,
+          'EXISTS (SELECT 1 FROM delegations WHERE id = ? AND organization_id = ? AND revoked_at IS NULL)',
+          id,
+          ctx.orgId,
+        ),
+        ctx.db
+          .prepare(
+            'UPDATE delegations SET revoked_at = ? WHERE id = ? AND organization_id = ? AND revoked_at IS NULL',
+          )
+          .bind(nowIso(ctx), id, ctx.orgId),
+      ],
+      { action: 'delegation.revoke', targetType: 'delegation', targetId: id, decision: 'allow' },
     )
-    .bind(nowIso(ctx), id, ctx.orgId)
-    .run()
-  if (r.meta.changes !== 1) throw new AppError('not_found', 'Delegation not found')
-  await appendAudit(ctx, {
-    action: 'delegation.revoke',
-    targetType: 'delegation',
-    targetId: id,
-    decision: 'allow',
-  })
+  } catch (e) {
+    if (e instanceof AppError && e.code === 'conflict')
+      throw new AppError('not_found', 'Delegation not found')
+    throw e
+  }
 }
 
 async function tryConsumeDelegation(ctx: Ctx, req: ActionRequestT): Promise<string | null> {

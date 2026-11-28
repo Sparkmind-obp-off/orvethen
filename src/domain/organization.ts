@@ -1,10 +1,12 @@
 import { z } from 'zod'
+import type { Stmt } from '../lib/db'
 import type { Ctx } from '../lib/context'
 import { nowIso, requireFounder } from '../lib/context'
 import { AppError } from '../lib/errors'
 import { newId } from '../lib/ids'
 import { authorizeVenture } from './access'
 import { appendAudit } from './audit'
+import { commit, guard } from './atomic'
 
 export const FUNCTIONAL_DOMAINS: ReadonlyArray<readonly [string, string]> = [
   ['strategy', 'Strategy & Corporate Development'],
@@ -130,8 +132,8 @@ export async function createRole(ctx: Ctx, raw: unknown): Promise<RoleRow> {
     departmentId = d.id
   }
   const id = newId('rol', ctx.clock())
-  try {
-    await ctx.db
+  const stmts: Stmt[] = [
+    ctx.db
       .prepare(
         `INSERT INTO role_definitions (id, organization_id, department_id, code, title, tier, mandate, authority_ceiling,
            inputs, outputs, permitted_capabilities, permitted_data_classes, prohibited_actions, kpis, reviewer_role_code,
@@ -158,26 +160,35 @@ export async function createRole(ctx: Ctx, raw: unknown): Promise<RoleRow> {
         r.costCeilingUnits,
         r.maxConcurrent,
         nowIso(ctx),
-      )
-      .run()
+      ),
+  ]
+  // Competencies are created and linked in the SAME atomic batch as the role: a failure on any competency
+  // leaves no half-defined role behind.
+  for (const c of r.competencies) {
+    stmts.push(
+      ctx.db
+        .prepare('INSERT OR IGNORE INTO competencies (id, organization_id, code, name) VALUES (?,?,?,?)')
+        .bind(newId('cmp', ctx.clock()), ctx.orgId, c.code, c.code),
+      ctx.db
+        .prepare(
+          'INSERT INTO role_competencies (role_id, competency_id, minimum_level) SELECT ?, id, ? FROM competencies WHERE organization_id = ? AND code = ?',
+        )
+        .bind(id, c.minimumLevel, ctx.orgId, c.code),
+    )
+  }
+  try {
+    await commit(ctx, stmts, {
+      action: 'role.create',
+      targetType: 'role_definition',
+      targetId: id,
+      decision: 'allow',
+      payload: r,
+    })
   } catch (e) {
-    if (/UNIQUE/i.test(String(e))) throw new AppError('conflict', 'Role code already exists')
+    if (/UNIQUE/i.test(String(e)) && /role_definitions/i.test(String(e)))
+      throw new AppError('conflict', 'Role code already exists')
     throw e
   }
-  for (const c of r.competencies) {
-    const cid = await ensureCompetency(ctx, c.code)
-    await ctx.db
-      .prepare('INSERT INTO role_competencies (role_id, competency_id, minimum_level) VALUES (?,?,?)')
-      .bind(id, cid, c.minimumLevel)
-      .run()
-  }
-  await appendAudit(ctx, {
-    action: 'role.create',
-    targetType: 'role_definition',
-    targetId: id,
-    decision: 'allow',
-    payload: r,
-  })
   return (await getRoleByCode(ctx, r.code))!
 }
 
@@ -216,29 +227,33 @@ export async function grantSharedService(
   const role = await getRoleByCode(ctx, input.roleCode)
   if (!role) throw new AppError('not_found', 'Role not found')
   const id = newId('ssg', ctx.clock())
-  await ctx.db
-    .prepare(
-      'INSERT INTO shared_service_grants (id, organization_id, venture_id, role_id, scope, granted_by, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?)',
-    )
-    .bind(
-      id,
-      ctx.orgId,
-      input.ventureId,
-      role.id,
-      input.scope,
-      ctx.principalId,
-      input.expiresAt ?? null,
-      nowIso(ctx),
-    )
-    .run()
-  await appendAudit(ctx, {
-    ventureId: input.ventureId,
-    action: 'shared_service.grant',
-    targetType: 'shared_service_grant',
-    targetId: id,
-    decision: 'allow',
-    payload: input,
-  })
+  await commit(
+    ctx,
+    [
+      ctx.db
+        .prepare(
+          'INSERT INTO shared_service_grants (id, organization_id, venture_id, role_id, scope, granted_by, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?)',
+        )
+        .bind(
+          id,
+          ctx.orgId,
+          input.ventureId,
+          role.id,
+          input.scope,
+          ctx.principalId,
+          input.expiresAt ?? null,
+          nowIso(ctx),
+        ),
+    ],
+    {
+      ventureId: input.ventureId,
+      action: 'shared_service.grant',
+      targetType: 'shared_service_grant',
+      targetId: id,
+      decision: 'allow',
+      payload: input,
+    },
+  )
   return { id }
 }
 
@@ -251,17 +266,28 @@ export async function revokeSharedService(ctx: Ctx, id: string): Promise<void> {
     .bind(id, ctx.orgId)
     .first<{ venture_id: string }>()
   if (!g) throw new AppError('not_found', 'Grant not found')
-  await ctx.db
-    .prepare('UPDATE shared_service_grants SET revoked_at = ? WHERE id = ?')
-    .bind(nowIso(ctx), id)
-    .run()
-  await appendAudit(ctx, {
-    ventureId: g.venture_id,
-    action: 'shared_service.revoke',
-    targetType: 'shared_service_grant',
-    targetId: id,
-    decision: 'allow',
-  })
+  await commit(
+    ctx,
+    [
+      guard(
+        ctx.db,
+        'EXISTS (SELECT 1 FROM shared_service_grants WHERE id = ? AND organization_id = ? AND revoked_at IS NULL)',
+        id,
+        ctx.orgId,
+      ),
+      ctx.db
+        .prepare('UPDATE shared_service_grants SET revoked_at = ? WHERE id = ? AND organization_id = ?')
+        .bind(nowIso(ctx), id, ctx.orgId),
+    ],
+    {
+      ventureId: g.venture_id,
+      action: 'shared_service.revoke',
+      targetType: 'shared_service_grant',
+      targetId: id,
+      decision: 'allow',
+    },
+    { conflictMessage: 'Grant was already revoked' },
+  )
 }
 
 export async function hasActiveSharedService(ctx: Ctx, ventureId: string, roleId: string): Promise<boolean> {

@@ -1,10 +1,12 @@
 import { z } from 'zod'
+import type { Stmt } from '../lib/db'
 import type { Ctx } from '../lib/context'
 import { nowIso, requireFounder } from '../lib/context'
 import { AppError } from '../lib/errors'
 import { newId } from '../lib/ids'
 import { authorizeVenture } from './access'
 import { appendAudit } from './audit'
+import { commit, guard } from './atomic'
 import { ensureCompetency, hasActiveSharedService, type RoleRow } from './organization'
 import { ACTION_CATALOG, LEVELS, levelRank, type Level } from './policy'
 import type { TaskRow } from './tasks'
@@ -59,22 +61,26 @@ export async function registerCandidate(ctx: Ctx, raw: unknown): Promise<Candida
     if (!pr) throw new AppError('not_found', 'Principal not found')
   }
   const id = newId('wfc', ctx.clock())
-  await ctx.db
-    .prepare(
-      'INSERT INTO workforce_candidates (id, organization_id, kind, display_name, principal_id, max_load, created_at) VALUES (?,?,?,?,?,?,?)',
-    )
-    .bind(id, ctx.orgId, c.kind, c.displayName, c.principalId ?? null, c.maxLoad, nowIso(ctx))
-    .run()
-  for (const k of c.competencies) {
-    const cid = await ensureCompetency(ctx, k.code)
-    await ctx.db
+  const stmts: Stmt[] = [
+    ctx.db
       .prepare(
-        'INSERT OR REPLACE INTO candidate_competencies (candidate_id, competency_id, level) VALUES (?,?,?)',
+        'INSERT INTO workforce_candidates (id, organization_id, kind, display_name, principal_id, max_load, created_at) VALUES (?,?,?,?,?,?,?)',
       )
-      .bind(id, cid, k.level)
-      .run()
+      .bind(id, ctx.orgId, c.kind, c.displayName, c.principalId ?? null, c.maxLoad, nowIso(ctx)),
+  ]
+  for (const k of c.competencies) {
+    stmts.push(
+      ctx.db
+        .prepare('INSERT OR IGNORE INTO competencies (id, organization_id, code, name) VALUES (?,?,?,?)')
+        .bind(newId('cmp', ctx.clock()), ctx.orgId, k.code, k.code),
+      ctx.db
+        .prepare(
+          'INSERT OR REPLACE INTO candidate_competencies (candidate_id, competency_id, level) SELECT ?, id, ? FROM competencies WHERE organization_id = ? AND code = ?',
+        )
+        .bind(id, k.level, ctx.orgId, k.code),
+    )
   }
-  await appendAudit(ctx, {
+  await commit(ctx, stmts, {
     action: 'workforce.candidate_register',
     targetType: 'workforce_candidate',
     targetId: id,
@@ -89,17 +95,25 @@ export async function registerCandidate(ctx: Ctx, raw: unknown): Promise<Candida
 
 export async function setCandidateStatus(ctx: Ctx, id: string, status: 'active' | 'inactive'): Promise<void> {
   requireFounder(ctx)
-  const r = await ctx.db
-    .prepare('UPDATE workforce_candidates SET status = ? WHERE id = ? AND organization_id = ?')
-    .bind(status, id, ctx.orgId)
-    .run()
-  if (r.meta.changes !== 1) throw new AppError('not_found', 'Candidate not found')
-  await appendAudit(ctx, {
-    action: `workforce.candidate_${status}`,
-    targetType: 'workforce_candidate',
-    targetId: id,
-    decision: 'allow',
-  })
+  const exists = await ctx.db
+    .prepare('SELECT 1 AS ok FROM workforce_candidates WHERE id = ? AND organization_id = ?')
+    .bind(id, ctx.orgId)
+    .first()
+  if (!exists) throw new AppError('not_found', 'Candidate not found')
+  await commit(
+    ctx,
+    [
+      ctx.db
+        .prepare('UPDATE workforce_candidates SET status = ? WHERE id = ? AND organization_id = ?')
+        .bind(status, id, ctx.orgId),
+    ],
+    {
+      action: `workforce.candidate_${status}`,
+      targetType: 'workforce_candidate',
+      targetId: id,
+      decision: 'allow',
+    },
+  )
 }
 
 const parseJson = <T>(s: string, fallback: T): T => {
@@ -338,67 +352,98 @@ async function assign(
   }
   let reused = false
   const now = nowIso(ctx)
+  const stmts: Stmt[] = []
+  // Capacity and uniqueness are re-checked INSIDE the transaction so two concurrent assignments cannot both pass.
+  stmts.push(
+    guard(
+      ctx.db,
+      `(SELECT COUNT(*) FROM assignments a JOIN agent_instances i ON i.id = a.instance_id
+         WHERE i.candidate_id = ? AND a.status = 'active' AND i.organization_id = ?) < ?`,
+      cand.id,
+      ctx.orgId,
+      cand.max_load,
+    ),
+    guard(
+      ctx.db,
+      "NOT EXISTS (SELECT 1 FROM assignments WHERE task_id = ? AND assignment_role = ? AND status = 'active')",
+      task.id,
+      assignmentRole,
+    ),
+  )
   if (instance) {
     reused = true
-    await ctx.db
-      .prepare(
-        "UPDATE agent_instances SET status = 'active', reuse_count = reuse_count + 1, last_active_at = ? WHERE id = ? AND status <> 'retired'",
-      )
-      .bind(now, instance.id)
-      .run()
+    stmts.push(
+      guard(
+        ctx.db,
+        "EXISTS (SELECT 1 FROM agent_instances WHERE id = ? AND status <> 'retired') AND (SELECT COUNT(*) FROM assignments WHERE instance_id = ? AND status = 'active') < ?",
+        instance.id,
+        instance.id,
+        role.max_concurrent,
+      ),
+      ctx.db
+        .prepare(
+          "UPDATE agent_instances SET status = 'active', reuse_count = reuse_count + 1, last_active_at = ? WHERE id = ? AND status <> 'retired'",
+        )
+        .bind(now, instance.id),
+    )
   } else {
-    const id = newId('agi', ctx.clock())
+    const newInstanceId = newId('agi', ctx.clock())
     // Instance ceilings are the role's own contract values; they can never exceed the role.
-    await ctx.db
-      .prepare(
-        'INSERT INTO agent_instances (id, organization_id, venture_id, role_id, candidate_id, supervisor_principal_id, status, authority_ceiling, cost_ceiling_units, created_at, last_active_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-      )
-      .bind(
-        id,
-        ctx.orgId,
-        task.venture_id,
-        role.id,
-        cand.id,
-        ctx.principalId,
-        'active',
-        role.authority_ceiling,
-        role.cost_ceiling_units,
-        now,
-        now,
-      )
-      .run()
-    instance = (await ctx.db
-      .prepare('SELECT * FROM agent_instances WHERE id = ?')
-      .bind(id)
-      .first<InstanceRow>())!
+    stmts.push(
+      ctx.db
+        .prepare(
+          'INSERT INTO agent_instances (id, organization_id, venture_id, role_id, candidate_id, supervisor_principal_id, status, authority_ceiling, cost_ceiling_units, created_at, last_active_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        )
+        .bind(
+          newInstanceId,
+          ctx.orgId,
+          task.venture_id,
+          role.id,
+          cand.id,
+          ctx.principalId,
+          'active',
+          role.authority_ceiling,
+          role.cost_ceiling_units,
+          now,
+          now,
+        ),
+    )
+    instance = { id: newInstanceId } as InstanceRow
   }
   const aid = newId('asg', ctx.clock())
-  try {
-    await ctx.db
+  stmts.push(
+    ctx.db
       .prepare(
         'INSERT INTO assignments (id, organization_id, venture_id, task_id, instance_id, assignment_role, created_by, created_at) VALUES (?,?,?,?,?,?,?,?)',
       )
-      .bind(aid, ctx.orgId, task.venture_id, task.id, instance.id, assignmentRole, ctx.principalId, now)
-      .run()
+      .bind(aid, ctx.orgId, task.venture_id, task.id, instance.id, assignmentRole, ctx.principalId, now),
+  )
+  if (assignmentRole === 'assignee') {
+    stmts.push(
+      ctx.db
+        .prepare('UPDATE tasks SET assignee_instance_id = ?, updated_at = ? WHERE id = ?')
+        .bind(instance.id, now, task.id),
+    )
+  }
+  try {
+    await commit(
+      ctx,
+      stmts,
+      {
+        ventureId: task.venture_id,
+        action: `workforce.assign_${assignmentRole}`,
+        targetType: 'task',
+        targetId: task.id,
+        decision: 'allow',
+        evidenceRef: `${instance.id}${reused ? ':reused' : ':created'}`,
+      },
+      { conflictMessage: 'Assignment conflicts with concurrent workforce changes' },
+    )
   } catch (e) {
-    if (/UNIQUE/i.test(String(e)))
+    if (/UNIQUE/i.test(String(e)) && /assignments/i.test(String(e)))
       throw new AppError('conflict', `Task already has an active ${assignmentRole}`)
     throw e
   }
-  if (assignmentRole === 'assignee') {
-    await ctx.db
-      .prepare('UPDATE tasks SET assignee_instance_id = ?, updated_at = ? WHERE id = ?')
-      .bind(instance.id, now, task.id)
-      .run()
-  }
-  await appendAudit(ctx, {
-    ventureId: task.venture_id,
-    action: `workforce.assign_${assignmentRole}`,
-    targetType: 'task',
-    targetId: task.id,
-    decision: 'allow',
-    evidenceRef: `${instance.id}${reused ? ':reused' : ':created'}`,
-  })
   return {
     assignmentId: aid,
     instance: (await ctx.db
@@ -423,31 +468,31 @@ export async function releaseAssignments(ctx: Ctx, taskId: string): Promise<numb
     .bind(task.id)
     .all<{ id: string; instance_id: string }>()
   const now = nowIso(ctx)
+  if (results.length === 0) return 0
+  const stmts: Stmt[] = []
   for (const a of results) {
-    await ctx.db
-      .prepare(
-        "UPDATE assignments SET status = 'released', released_at = ? WHERE id = ? AND status = 'active'",
-      )
-      .bind(now, a.id)
-      .run()
-    if ((await instanceLoad(ctx, a.instance_id)) === 0) {
-      await ctx.db
+    stmts.push(
+      ctx.db
         .prepare(
-          "UPDATE agent_instances SET status = 'idle', last_active_at = ? WHERE id = ? AND status = 'active'",
+          "UPDATE assignments SET status = 'released', released_at = ? WHERE id = ? AND status = 'active'",
         )
-        .bind(now, a.instance_id)
-        .run()
-    }
+        .bind(now, a.id),
+      // Idle only if NO active assignment remains for the instance (evaluated after the release above, in-transaction).
+      ctx.db
+        .prepare(
+          "UPDATE agent_instances SET status = 'idle', last_active_at = ? WHERE id = ? AND status = 'active' AND NOT EXISTS (SELECT 1 FROM assignments WHERE instance_id = ? AND status = 'active')",
+        )
+        .bind(now, a.instance_id, a.instance_id),
+    )
   }
-  if (results.length)
-    await appendAudit(ctx, {
-      ventureId: task.venture_id,
-      action: 'workforce.release',
-      targetType: 'task',
-      targetId: task.id,
-      decision: 'allow',
-      evidenceRef: String(results.length),
-    })
+  await commit(ctx, stmts, {
+    ventureId: task.venture_id,
+    action: 'workforce.release',
+    targetType: 'task',
+    targetId: task.id,
+    decision: 'allow',
+    evidenceRef: String(results.length),
+  })
   return results.length
 }
 
@@ -461,20 +506,30 @@ export async function retireInstance(ctx: Ctx, instanceId: string, reason: strin
   if (inst.status === 'retired') throw new AppError('conflict', 'Instance already retired')
   if ((await instanceLoad(ctx, inst.id)) > 0)
     throw new AppError('conflict', 'Instance has active assignments; release them first')
-  await ctx.db
-    .prepare(
-      "UPDATE agent_instances SET status = 'retired', retired_at = ?, retire_reason = ? WHERE id = ? AND status <> 'retired'",
-    )
-    .bind(nowIso(ctx), reason.slice(0, 300), inst.id)
-    .run()
-  await appendAudit(ctx, {
-    ventureId: inst.venture_id,
-    action: 'workforce.retire',
-    targetType: 'agent_instance',
-    targetId: inst.id,
-    decision: 'allow',
-    evidenceRef: reason.slice(0, 100),
-  })
+  await commit(
+    ctx,
+    [
+      guard(
+        ctx.db,
+        "NOT EXISTS (SELECT 1 FROM assignments WHERE instance_id = ? AND status = 'active')",
+        inst.id,
+      ),
+      ctx.db
+        .prepare(
+          "UPDATE agent_instances SET status = 'retired', retired_at = ?, retire_reason = ? WHERE id = ? AND status <> 'retired'",
+        )
+        .bind(nowIso(ctx), reason.slice(0, 300), inst.id),
+    ],
+    {
+      ventureId: inst.venture_id,
+      action: 'workforce.retire',
+      targetType: 'agent_instance',
+      targetId: inst.id,
+      decision: 'allow',
+      evidenceRef: reason.slice(0, 100),
+    },
+    { conflictMessage: 'Instance gained an active assignment; retire aborted' },
+  )
   return (await ctx.db
     .prepare('SELECT * FROM agent_instances WHERE id = ?')
     .bind(inst.id)

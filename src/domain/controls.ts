@@ -2,7 +2,7 @@ import type { Ctx } from '../lib/context'
 import { nowIso, requireFounder } from '../lib/context'
 import { newId } from '../lib/ids'
 import { authorizeVenture } from './access'
-import { appendAudit } from './audit'
+import { commit } from './atomic'
 
 export async function setKillSwitch(
   ctx: Ctx,
@@ -14,37 +14,37 @@ export async function setKillSwitch(
   requireFounder(ctx)
   if (scope === 'venture') await authorizeVenture(ctx, ventureId, 'venture:read')
   const key = scope === 'global' ? 'global' : (ventureId as string)
-  const r = await ctx.db
-    .prepare(
-      'UPDATE system_controls SET active = ?, reason = ?, changed_by = ?, changed_at = ? WHERE organization_id = ? AND scope_key = ?',
-    )
-    .bind(active ? 1 : 0, reason, ctx.principalId, nowIso(ctx), ctx.orgId, key)
-    .run()
-  if (r.meta.changes === 0) {
-    await ctx.db
-      .prepare(
-        'INSERT INTO system_controls (id, organization_id, scope, scope_key, active, reason, changed_by, changed_at) VALUES (?,?,?,?,?,?,?,?)',
-      )
-      .bind(
-        newId('ctl', ctx.clock()),
-        ctx.orgId,
-        scope,
-        key,
-        active ? 1 : 0,
-        reason,
-        ctx.principalId,
-        nowIso(ctx),
-      )
-      .run()
-  }
-  await appendAudit(ctx, {
-    ventureId: scope === 'venture' ? ventureId : null,
-    action: active ? 'control.halt' : 'control.resume',
-    targetType: 'system_control',
-    targetId: key,
-    decision: 'allow',
-    payload: { reason },
-  })
+  // Single atomic upsert + audit (no UPDATE-then-INSERT gap).
+  await commit(
+    ctx,
+    [
+      ctx.db
+        .prepare(
+          `INSERT INTO system_controls (id, organization_id, scope, scope_key, active, reason, changed_by, changed_at)
+           VALUES (?,?,?,?,?,?,?,?)
+           ON CONFLICT(organization_id, scope_key) DO UPDATE SET
+             active = excluded.active, reason = excluded.reason, changed_by = excluded.changed_by, changed_at = excluded.changed_at`,
+        )
+        .bind(
+          newId('ctl', ctx.clock()),
+          ctx.orgId,
+          scope,
+          key,
+          active ? 1 : 0,
+          reason,
+          ctx.principalId,
+          nowIso(ctx),
+        ),
+    ],
+    {
+      ventureId: scope === 'venture' ? ventureId : null,
+      action: active ? 'control.halt' : 'control.resume',
+      targetType: 'system_control',
+      targetId: key,
+      decision: 'allow',
+      payload: { reason },
+    },
+  )
 }
 
 export async function haltState(ctx: Ctx, ventureId: string): Promise<{ global: boolean; venture: boolean }> {
