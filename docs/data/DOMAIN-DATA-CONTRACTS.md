@@ -2,136 +2,224 @@
 
 > Product identity: **ORVETHEN** is the master brand; **OPC Agentic OS** is the flagship product descriptor. See [Brand Identity](../brand/BRAND-IDENTITY.md).
 
-Status: implementation contract baseline. Physical schema must be delivered as versioned SQL migrations.
+**Status: reconciled against the implementation (M9 Phase D3).** Sections 1-9 describe what the code at this commit
+actually does. Anything not implemented is listed only in section 10 ("Planned, not implemented") and in the
+discrepancy register (section 11). The physical schema is the ordered, additive SQL in `migrations/0001`-`0010`;
+tests apply those exact files (`test/helpers.ts`).
 
 ## 1. Tenant and venture scoping
 
-Every request must resolve:
-- principal_id: authenticated human or system principal.
-- organization_id: OPC organization.
-- venture_id: required for venture-owned data; nullable only for corporate shared records.
-- actor_type: human | system | agent.
-- actor_instance_id: nullable stable instance identifier.
-- request_id and trace_id.
+Every authenticated request resolves a `Ctx` (`src/lib/context.ts`, `resolveCtx`) **from the database**, never from
+the client:
 
-Never trust organization_id or venture_id supplied by the client without checking grants server-side.
+| Field | Source |
+|---|---|
+| `principalId` | Cloudflare Access JWT subject mapped through `principals.external_subject` (production), or the signed `orv_session` cookie (local only) |
+| `orgId`, `orgRole` | `principals.organization_id`, `memberships.role` (`founder`, `executive`, `auditor`, `member`) |
+| `actorType` | `human` \| `system` \| `agent` (from the principal row; run approvals use `agent` for the requester) |
+| `actorInstanceId` | nullable `agent_instances.id` |
+| `requestId` | generated per request (`req_<ulid>`), returned in every error envelope |
 
-## 2. Core entities
+A client-supplied `organization_id` or `venture_id` is never trusted. The venture always comes from the URL path and is
+authorized by `authorizeVenture(ctx, ventureId, permission)` (`src/domain/access.ts`):
 
-| Entity | Key fields | Notes |
-|---|---|---|
-| organizations | id, name, status, created_at | Single OPC organization initially |
-| principals | id, type, external_subject, status | Human/system/agent identity |
-| memberships | id, principal_id, organization_id, role, status | Org-level access |
-| ventures | id, organization_id, slug, name, status, data_classification | Venture boundary |
-| venture_grants | id, principal_id, venture_id, permission_set, expires_at | Explicit cross-venture grant |
-| departments | id, organization_id, parent_id, name | Org chart |
-| role_definitions | id, department_id, code, mandate, authority_level, schema_version | Stable role catalog |
-| competencies | id, code, description | Capability vocabulary |
-| role_competencies | role_id, competency_id, minimum_level | Role requirements |
-| workforce_instances | id, role_id, principal_id, status, scope | Temporary staffing instances |
-| capabilities | id, name, contract_version, risk_class, enabled | Abstract tools/functions |
-| providers | id, name, status, cost_class, trust_state | Provider inventory |
-| provider_adapters | id, provider_id, capability_id, status, config_ref | Adapter mapping, no secret values |
-| policies | id, scope_type, scope_id, version, rules_json, status | Deterministic policy config |
-| tasks | id, venture_id, created_by, goal, status, risk_class, idempotency_key | Business work item |
-| task_assignments | id, task_id, workforce_instance_id, assignment_role | Assignment and review |
-| workflow_runs | id, task_id, workflow_name, provider_instance_id, status | Durable execution linkage |
-| approvals | id, action_hash, requested_by, approver_id, status, expires_at | Exact payload approval |
-| budget_accounts | id, scope_type, scope_id, period, limit_units, used_units, reserved_units | Internal quota ledger |
-| budget_reservations | id, task_id, amount_units, status | Reserve before execution |
-| artifacts | id, venture_id, object_key, content_type, checksum, classification | R2 metadata |
-| evidence_records | id, task_id, source_type, source_ref, captured_at, integrity_hash | Provenance |
-| agent_runs | id, task_id, role_id, model_ref, status, quality_score | Execution trace index |
-| tool_invocations | id, task_id, capability_id, provider_id, request_hash, status | Tool audit index |
-| audit_events | id, actor_id, venture_id, action, target_type, target_id, payload_hash, occurred_at | Append-only evidence |
-| evaluations | id, task_id, evaluator, rubric_version, result, score | Quality evidence |
-| system_controls | id, scope, control_name, enabled, changed_by | Pause/kill switches |
+- Human founder: all ventures of the organization.
+- Everyone else: only through a `venture_grants` row that is not revoked, not expired, and contains the permission.
+- Agent instances: capped to `AGENT_INSTANCE_PERMISSIONS` and to their own venture.
+- A denial writes an audit event (`access.<permission>`, decision `deny`) and returns `403` without revealing whether the venture exists.
 
-Use text UUID/ULID identifiers, UTC ISO timestamps, explicit status enums and schema versions. Add indexes for organization_id, venture_id, status, created_at, task_id and idempotency keys as appropriate.
+Permissions (`PERMISSIONS`): `venture:read`, `task:read`, `task:create`, `task:execute`, `workforce:read`,
+`workforce:assign`, `approval:request`, `audit:read`, `aggregate:read`.
 
-## 3. Data isolation invariants
+## 2. Physical schema (as migrated)
 
-- All venture-owned tables include venture_id directly or through a validated parent relation.
-- Every repository/service method accepts an authorization context; avoid raw unscoped query helpers.
-- Foreign keys and unique constraints include tenant/venture scope where applicable.
-- Cross-venture queries require an explicit grant and purpose.
-- Corporate shared records are marked with scope_type=organization, not represented by a fake venture.
-- Tests attempt horizontal privilege escalation across two synthetic ventures.
-- Artifacts use opaque object keys; access is authorized through Worker before issuing a short-lived download URL or streaming content.
-- Agent memory is task-scoped by default; venture memory is separately permissioned and retrieved, not treated as model authority.
+All identifiers are text prefixed ULIDs; timestamps are UTC ISO-8601 text; status columns carry `CHECK` enums.
 
-## 4. API conventions
+| Migration | Tables / objects |
+|---|---|
+| 0001 control plane | `organizations`, `principals`, `memberships`, `ventures`, `venture_grants`, `departments`, `system_controls`, `delegations`, `shared_service_grants`, `audit_events` (+ triggers `audit_no_update`, `audit_no_delete`) |
+| 0002 policy + approvals | `approvals` |
+| 0003 tasks | `tasks`, `task_dependencies` |
+| 0004 workforce | `role_definitions`, `competencies`, `role_competencies`, `workforce_candidates`, `candidate_competencies`, `agent_instances`, `assignments` |
+| 0005 runtime | `prompt_versions` (immutable trigger), `agent_runs`, `agent_steps` |
+| 0006 capabilities | `capabilities`, `providers`, `provider_adapters`, `provider_usage` |
+| 0007 identity binding | `principals.external_subject` uniqueness/index for IdP subject mapping |
+| 0008 rate limits | `rate_limits(bucket, window_start, hits, expires_at)` |
+| 0009 audit anchor | `audit_anchor_log` (append-only triggers) |
+| 0010 tx guard | `tx_guard(precondition_ok CHECK ...)` used to abort a D1 batch atomically |
 
-Base path: `/api/v1`.
-- JSON request/response.
-- Stable error envelope: `{ error: { code, message, request_id, retryable, details? } }`.
-- Cursor pagination for collections.
-- Validate request and response schemas at boundaries.
-- Require `Idempotency-Key` for consequential POST operations.
-- Use ETags or explicit `version` for optimistic concurrency.
-- Never expose provider secrets or raw internal policy configuration to browser clients.
+Key columns (verified against the migrations):
 
-### Initial route groups
+| Table | Columns |
+|---|---|
+| organizations | id, name, status, is_demo, created_at |
+| principals | id, organization_id, type, display_name, external_subject, status, created_at |
+| memberships | id, principal_id, organization_id, role, status, created_at |
+| ventures | id, organization_id, slug, name, status, data_classification, is_demo, created_at |
+| venture_grants | id, organization_id, principal_id, venture_id, permissions (JSON array), granted_by, expires_at, revoked_at, created_at |
+| tasks | id, organization_id, venture_id, title, goal, status, priority, action_type, payload_json, payload_hash, risk_class, estimated_cost_units, requires_review, idempotency_key, created_by, assignee_instance_id, approval_id, deadline_at, attempts, max_attempts, next_attempt_at, lease_owner, lease_expires_at, last_error, result_hash, result_by, reviewed_by, cancel_note, version, created_at, updated_at |
+| assignments | id, organization_id, venture_id, task_id, instance_id, assignment_role (`assignee`\|`reviewer`), status, created_by, created_at, released_at |
+| approvals | id, organization_id, venture_id, action_type, target_type, target_id, payload_hash, payload_json, rationale, risk_class, autonomy_level, estimated_cost_units, recovery_plan, nonce, status, requested_by, decided_by, decision_reason, decided_at, expires_at, consumed_at, consumed_idempotency_key, created_at |
+| agent_runs | id, organization_id, venture_id, task_id, instance_id, prompt_version_id, prompt_hash, provider_id, model_ref, output_schema_name, status, input_json, input_hash, max_steps, step_count, deadline_at, token_budget, tokens_used, cost_budget_units, cost_used_units, malformed_count, pending_json, result_json, result_hash, error_code, created_by, version, created_at, updated_at |
+| audit_events | id, organization_id, venture_id, seq, actor_id, actor_type, action, target_type, target_id, decision, approval_id, payload_hash, evidence_ref, request_id, occurred_at, prev_hash, hash |
 
-- `GET /health` — liveness only; no secrets.
-- `GET /api/v1/me` — current principal and authorized scope.
-- `GET/POST /api/v1/ventures` — venture registry (owner only for writes).
-- `GET /api/v1/organization` — org chart and departments.
-- `GET/POST /api/v1/roles` — role catalog.
-- `GET/POST /api/v1/tasks` — task management.
-- `GET /api/v1/tasks/:id` — task details and timeline.
-- `POST /api/v1/tasks/:id/execute` — request execution; policy check required.
-- `GET /api/v1/approvals` — pending approvals.
-- `POST /api/v1/approvals/:id/decision` — owner decision against immutable action hash.
-- `GET /api/v1/providers` — provider capability/status inventory.
-- `POST /api/v1/controls/pause` — founder-only pause control.
-- `GET /api/v1/audit` — scoped audit trail.
-- `GET /api/v1/usage` — quotas, reservations and usage.
+Foreign keys and `UNIQUE (organization_id, seq)` on `audit_events` enforce the chain; every venture-owned table carries
+`venture_id` directly.
 
-## 5. Approval contract
+## 3. Data isolation invariants (verified by tests)
 
-An approval binds to:
-- action_type and target identifier.
-- exact normalized payload hash.
-- venture and principal scope.
-- reason and expected outcome.
-- risk and reversibility.
-- estimated cost/usage and budget reservation.
-- provider/capability/model versions.
-- expiry and one-time nonce.
+- Every domain function takes a `Ctx`; there is no unscoped query helper exposed to routes.
+- `test/m1-tenancy.test.ts`, `test/m9-routes.test.ts` and the browser smoke script exercise horizontal escalation
+  across two synthetic ventures (member without grant: `403` on both; grant creates access; revoke removes it).
+- Grants are the only cross-venture mechanism; they expire and can be revoked; a revoked grant cannot be revoked again (`404`).
+- Agent memory/artifacts: **not implemented** (no R2/artifact store). See section 10.
 
-Any material payload, target, scope, provider or cost change invalidates the approval and requires a new approval. Approval is not a general-purpose permission grant.
+## 4. API conventions (implemented)
 
-## 6. Task lifecycle
-
-`draft → ready → policy_check → awaiting_approval | queued → running → validating → succeeded | failed | cancelled | reconciliation_required`
-
-A task cannot jump directly from draft to running. A failed task retains evidence and typed failure. A cancellation request does not imply a remote operation was rolled back.
-
-## 7. Event envelope
+Base path `/api/v1`. JSON only. Error envelope (all errors, including unexpected ones, which are masked as `internal`):
 
 ```json
-{
-  "event_id": "evt_<stable-id>",
-  "event_type": "task.created",
-  "schema_version": 1,
-  "occurred_at": "2026-11-28T00:00:00.000Z",
-  "organization_id": "org_<id>",
-  "venture_id": "ven_<id-or-null>",
-  "actor": {"type": "human", "id": "principal_<id>"},
-  "correlation_id": "corr_<id>",
-  "payload": {}
-}
+{ "error": { "code": "forbidden", "message": "...", "request_id": "req_...", "retryable": false, "details": {} } }
 ```
 
-Events are at-least-once. Consumers must deduplicate by event_id and make handlers idempotent.
+| Code | HTTP |
+|---|---|
+| unauthenticated | 401 |
+| forbidden, policy_denied | 403 |
+| not_found | 404 |
+| validation_failed | 400 |
+| conflict, approval_required, approval_invalid, invalid_transition | 409 |
+| budget_exceeded | 402 |
+| kill_switch_active, integrity_lock | 423 |
+| rate_limited | 429 |
+| unavailable | 503 |
+| internal | 500 |
 
-## 8. Database rules
+Cross-cutting enforcement (`src/api/app.ts`):
 
-- D1 migrations live in `migrations/` and are numbered/ordered.
-- Enable foreign keys and use explicit constraints.
-- Do not rely on KV for uniqueness, balances or authorization.
-- Use atomic conditional updates for state transitions and budget reservations.
-- Keep audit events append-only through application-level restrictions.
-- Do not store secrets, raw credentials, or full unbounded model transcripts in D1.
+- State-changing methods require header `x-orvethen-csrf: 1`, same-origin `Sec-Fetch-Site`, and JSON bodies (size-limited).
+- Rate limit per principal: writes 120/min (fail-closed), reads 600/min (fail-open) via D1 buckets.
+- When an audit anchor is configured, writes return `423 integrity_lock` if the chain cannot be confirmed.
+- `Idempotency-Key` header: required for task creation and run resume (>= 8 chars); replays return the original result.
+- Optimistic concurrency uses `tasks.version` / `agent_runs.version`.
+- Responses carry a strict CSP (`default-src 'self'`), `nosniff`, `frame-ancestors 'none'`, `no-store` on API.
+- Pagination: `GET /audit` uses `beforeSeq` + `limit` (cursor); other collections are small, bounded lists. Generic cursor pagination for all collections is **planned**.
+
+## 5. Route catalogue (actual) and authorization
+
+Authz column = what the server checks (every row also requires authentication, rate limit and CSRF for writes).
+
+| Method + path | Authz | Notes |
+|---|---|---|
+| GET `/health` | public | liveness only; `{status:"ok"}` |
+| GET `/api/v1/dev/personas`, POST `/dev/seed`, POST `/dev/login` | local mode + loopback host only; otherwise `404` | never active when an IdP is configured |
+| POST `/api/v1/logout` | session | clears local cookie |
+| GET `/me` | authenticated | includes `mode` (`local`\|`production`) |
+| GET `/cockpit` | authenticated | only ventures the principal may read |
+| GET `/organization`, `/registry` | not `member` | founder/executive/auditor |
+| GET `/ventures/:id` | `venture:read` | |
+| POST `/ventures` | founder | |
+| GET `/ventures/:id/tasks` | `task:read` | |
+| POST `/ventures/:id/tasks` | `task:create` | body `ventureId` ignored |
+| GET `/tasks/:id` | `task:read` | |
+| POST `/tasks/:id/ready`, `/dispatch`, `/cancel` | task venture + policy engine | dispatch evaluates policy; consequential => `awaiting_approval` |
+| GET `/ventures/:id/runs` | `task:read` | |
+| GET `/principals` | founder | |
+| GET `/ventures/:id/grants` | founder | with computed state active/expired/revoked |
+| POST `/ventures/:id/grants` | founder | permissions validated against `PERMISSIONS`; expiry must be future |
+| POST `/grants/:id/revoke` | founder | |
+| GET `/ventures/:id/my-permissions` | authenticated | **display hint only**; server re-authorizes every mutation |
+| GET `/ventures/:id/workforce-options` | `workforce:assign` | |
+| GET `/ventures/:id/assignments` | `workforce:read` | |
+| POST `/tasks/:id/assign`, `/unassign` | `workforce:assign` | eligibility refusal returns `403 policy_denied` with `details.failures` |
+| GET `/run-scenarios` | authenticated | fixed catalogue; `live:false` |
+| POST `/tasks/:id/runs` | `task:execute` | client sends only a scenario id; provider/tool/prompt/schema are server-side mock |
+| GET `/runs/:id` | `task:read` (+ `audit:read` for evidence) | evidence is `null` without `audit:read` |
+| POST `/runs/:id/request-approval` | `task:execute` | derived from the persisted pending call; requester is an `agent` actor |
+| POST `/runs/:id/resume` | `task:execute` + a founder-approved, unexpired, run-bound approval | `Idempotency-Key` header |
+| POST `/runs/:id/cancel` | `task:execute` | |
+| GET `/approvals` | founder | |
+| POST `/approvals/:id/decision` | founder, human actor | agents/models can never decide |
+| GET `/controls`, POST `/controls/pause` | founder | global or venture kill switch |
+| GET `/audit` | founder/auditor (all) or `audit:read` per venture | |
+| GET `/audit/verify` | founder/auditor | recomputes the hash chain |
+| GET `/audit/anchor`, POST `/audit/anchor/publish` | founder/auditor; publish founder only | |
+| GET `/ventures/:id/authorize-check` | `venture:read` | |
+
+## 6. Approval contract (implemented in `src/domain/approvals.ts`)
+
+An approval binds: `action_type`, `target_type`/`target_id`, the SHA-256 of the canonical payload (`payload_hash`),
+venture, requester, `risk_class`, `autonomy_level`, estimated cost, a one-time `nonce`, and `expires_at`.
+
+- Only a human founder can decide (`requireFounder`); a model/agent actor cannot approve or reject.
+- Resuming re-hashes the pending payload; any difference invalidates the approval (`approval_invalid`).
+- Approval is consumed exactly once (`approval.consume`, with the idempotency key stored); a second use fails.
+- For runs the target is `<run_id>:<tool>`; the approval is raised under an `agent` actor type so the founder is a
+  genuinely separate approver.
+- Policy levels A0-A4 are evaluated by the deterministic engine (`src/domain/policy.ts`); non-founder consequential
+  actions always require approval; A4 is refused.
+
+## 7. Task and run lifecycles (from `TRANSITIONS`)
+
+Task: `draft -> ready -> policy_check -> awaiting_approval | queued -> running -> validating -> in_review -> succeeded`;
+failure/cancel edges as coded; `running -> reconciliation_required` for expired leases (never silently retried);
+terminal: `succeeded`, `failed`, `cancelled`. `draft -> running` is rejected.
+
+Run (`agent_runs.status`): `queued, running, awaiting_approval, succeeded, failed, cancelled, budget_exceeded,
+timed_out, loop_detected, needs_reconciliation`. Bounds: max 8 steps, 4000 tokens, 60 s deadline for the cockpit mock.
+
+## 8. Audit event catalogue (actions actually written)
+
+Hash chain: `hash = SHA-256(prev_hash || canonical(event))`, per-organization monotonic `seq`, UPDATE/DELETE blocked by
+triggers, verified by `GET /audit/verify` and anchored by HMAC-signed checkpoints (`audit_anchor_log`).
+
+| Group | Actions |
+|---|---|
+| Identity / org | `identity.bootstrap_founder`, `department.seed`, `role.create`, `venture.create`, `grant.create`, `grant.revoke`, `shared_service.grant`, `shared_service.revoke`, `delegation.create`, `delegation.revoke`, `access.<permission>` (denials) |
+| Controls | `control.pause`, `control.resume`, `control.halt` |
+| Tasks | `task.create`, `task.ready`, `task.policy_check`, `task.awaiting_approval`, `task.queued.*`, `task.transition`, `task.dependency`, `task.review`, `task.denied`, `task.failed`, `task.retry_scheduled`, `task.retries_exhausted`, `task.deadline_exceeded`, `task.recovered_stale`, `task.reconciled_*` |
+| Gates | `gate.<action_type>` (policy decision per attempted action, e.g. `gate.publish.public`) |
+| Approvals | `approval.request`, `approval.approved`, `approval.rejected`, `approval.consume`, `approval.expire` |
+| Workforce | `workforce.candidate_register`, `workforce.assign_assignee`, `workforce.assign_reviewer`, `workforce.unassign_assignee`, `workforce.unassign_reviewer`, `workforce.release`, `workforce.retire` |
+| Runtime | `prompt.record`, `run.create`, `run.awaiting_approval`, `run.succeeded` (and other terminal run states), `runtime.injection_signal` |
+| Registry | `capability.register/enable/disable/kill/unkill/resolve`, `provider.register/enable/evaluate/kill/unkill`, `adapter.register/enable/disable` |
+| Anchor | checkpoint rows in `audit_anchor_log` (not `audit_events`) |
+
+## 9. Database rules (implemented)
+
+- Migrations are ordered, additive, and enforced by `test/m8-security.test.ts` (no DROP/DELETE/UPDATE-SET).
+- Multi-statement domain writes use one D1 `batch` (`commit()` in `src/domain/atomic.ts`) with `tx_guard` preconditions
+  so a failed guard rolls back the entire batch including its audit rows; audit sequence conflicts retry with jitter.
+- State transitions use conditional `UPDATE ... WHERE version = ?`.
+- No secrets, raw credentials or unbounded transcripts are stored; `agent_steps.content_json` is bounded and hashed.
+- KV is not used for uniqueness, balances or authorization.
+
+## 10. Planned, not implemented (kept out of the contract above)
+
+`policies` table (policy rules live in code), `task_assignments`/`workforce_instances` as named in the original draft
+(implemented as `assignments`/`agent_instances`), `workflow_runs`, `budget_accounts`/`budget_reservations` (per-run and
+per-provider unit counters exist), `artifacts` (R2), `evidence_records`, `tool_invocations` (covered by `agent_steps`),
+`evaluations`, `GET /usage`, `GET /providers` (covered by `GET /registry`), generic `Idempotency-Key` on every POST,
+ETag-based concurrency, event envelope delivery (events are audit rows; no external event bus).
+
+## 11. Discrepancy register (D3 findings and resolution)
+
+| # | Finding in previous contract | Reality in code | Resolution |
+|---|---|---|---|
+| 1 | Tables `policies`, `workflow_runs`, `budget_*`, `artifacts`, `evidence_records`, `tool_invocations`, `evaluations` listed as core | Not in any migration | Moved to section 10 as planned; no phantom tables documented as live |
+| 2 | `workforce_instances`, `task_assignments` | `agent_instances`, `assignments` | Names corrected; columns documented from migrations |
+| 3 | `venture_grants.permission_set` | column `permissions` (JSON array), plus `organization_id`, `granted_by`, `revoked_at` | Corrected |
+| 4 | `departments(name, parent_id)` only | adds `code`, `domain_no` | Corrected in schema notes |
+| 5 | `/roles`, `/tasks`, `/tasks/:id/execute`, `/providers`, `/usage` routes | Roles via `/organization` + `/registry`; execution is `dispatch` and `/runs`; no `/usage` | Route catalogue replaced with the real one |
+| 6 | Cursor pagination "for collections" | Only `/audit` is cursor-paginated | Documented honestly; generic pagination planned |
+| 7 | `Idempotency-Key` for all consequential POSTs | Required for task creation and run resume; other writes are naturally conditional (state/version checks) | Documented; code unchanged (safe by state guards, tested in `m9-atomic`) |
+| 8 | Event envelope `evt_...` at-least-once consumers | No event bus; audit rows are the event log | Documented in section 10 |
+| 9 | Approval "provider/capability/model versions" binding | Binds action, target, payload hash, venture, requester, cost, nonce, expiry | Documented what is bound; provider/model version binding planned |
+| 10 | Task lifecycle omitted `in_review`, `reconciliation_required` edges | Present in `TRANSITIONS` | Section 7 regenerated from code |
+| 11 | No mention of grant/assign/run routes | Added in M9-D2 | Added to section 5 with tests in `test/m9-routes.test.ts` |
+| 12 | Audit append-only "application-level" | Also enforced by DB triggers; plus anchor log | Documented |
+| 13 | UI workflows undocumented | Cockpit workflows: grants, assign/unassign, start/approve/resume run | Mapped in section 5; browser smoke `scripts/browser-smoke.mjs` covers them |
+
+No code change was required to resolve D3: the findings were documentation drift. The one code-adjacent change made
+during D3 is the demo seed (`src/domain/demo-seed.ts`), which now includes a publish-capable role and agent so the
+approval/resume workflow can be demonstrated end-to-end with synthetic data.

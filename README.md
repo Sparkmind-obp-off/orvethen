@@ -59,9 +59,13 @@ It is not a bundle of project-specific automations, a chatbot or a fixed collect
 
 ## Status
 
-**Stage: Local working implementation (M0-M8), not deployed. Acceptance verdict: CONDITIONAL (see docs/security/M8-SECURITY-REVIEW-AND-ACCEPTANCE.md).**
+**Stage: M0-M9 implemented and tested locally; NOT deployed. Production deployment is BLOCKED on founder inputs (see below).**
 
-The control plane, policy, approvals, audit, task engine, workforce, bounded runtime (mock providers only), provider registry and cockpit are implemented and tested locally with synthetic data. No production identity provider exists, nothing is deployed, and no live provider can be connected.
+- Control plane, deterministic policy, payload-bound approvals, hash-chained audit, task engine, workforce, bounded runtime (mock providers only), capability registry, cockpit UI.
+- M9: Cloudflare Access identity (fail-closed), D1 rate limiter, audit anchor + integrity guard, atomic D1 writes, cockpit workflows (grant/revoke, assign/unassign, start mock run, approve and resume), reconciled data contracts.
+- Quality gates: `npm run check`, `npm audit` (0 vulnerabilities), browser smoke `node scripts/browser-smoke.mjs` (needs a running local Worker and `playwright-core`).
+- Docs: [Implementation status](docs/operations/IMPLEMENTATION-STATUS.md), [Production readiness checklist](docs/operations/PRODUCTION-READINESS-CHECKLIST.md), [Deployment runbook](docs/operations/DEPLOYMENT-RUNBOOK.md), [ADR-0002](docs/adr/0002-deployment-architecture.md), [M9 security review](docs/security/M9-SECURITY-REVIEW.md), [Data contracts](docs/data/DOMAIN-DATA-CONTRACTS.md).
+- Target: `https://orvethen.biz.id` (Cloudflare Worker + Static Assets + D1 behind Cloudflare Access). Not live.
 
 ## Initial delivery sequence
 

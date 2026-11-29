@@ -1,0 +1,32 @@
+{
+  // PRODUCTION Worker configuration. Used ONLY by a manual, founder-approved `wrangler deploy --config` (see
+  // docs/operations/DEPLOYMENT-RUNBOOK.md). Local development keeps using wrangler.jsonc.
+  //
+  // Contains NO secrets and NO vars. Secrets are set with `wrangler secret put` (docs/operations/SECRETS-INVENTORY.md).
+  // ORVETHEN_ENV is deliberately NOT set: production is the default, so the Worker requires Cloudflare Access.
+  "name": "orvethen",
+  "main": "src/worker.ts",
+  "compatibility_date": "2025-01-01",
+  // Reachable only through the custom domain (which sits behind Cloudflare Access). No workers.dev / preview URL
+  // may exist, because those hostnames would not be covered by the Access application.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "orvethen.biz.id", "custom_domain": true }],
+  "assets": {
+    "directory": "./dist/client",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true
+  },
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "orvethen-production",
+      // Replace with the id printed by `wrangler d1 create orvethen-production` before the first deploy.
+      // Deploy tooling refuses to run while this placeholder is present.
+      "database_id": "REPLACE_WITH_PRODUCTION_D1_ID",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
