@@ -15,7 +15,20 @@ import { listControls, setKillSwitch } from '../domain/controls'
 import { seedDemoWorkspace } from '../domain/demo-seed'
 import { listRegistry } from '../domain/registry'
 import { cancel, createTask, dispatch, getTask, listTasks, markReady, type TaskStatus } from '../domain/tasks'
-import { createVenture } from '../domain/ventures'
+import { createVenture, grantVenturePermissions, revokeVentureGrant } from '../domain/ventures'
+import {
+  cancelMockRun,
+  listAssignments,
+  listGrants,
+  listPrincipals,
+  requestRunApproval,
+  resumeMockRun,
+  runDetail,
+  scenarioCatalog,
+  startMockRun,
+  workforceOptions,
+} from '../domain/flows'
+import { assignReviewer, assignTask, unassignTask } from '../domain/workforce'
 import type { IntegrityGuard } from '../audit-anchor/guard'
 import { principalForIdentity } from '../identity/binding'
 import type { IdentityProvider } from '../identity/types'
@@ -333,6 +346,78 @@ export function createApp(cfg: AppConfig) {
   app.get('/api/v1/ventures/:id/runs', async (c) =>
     c.json({ runs: await listRuns(ctxOf(c), c.req.param('id')) }),
   )
+
+  /* ---------- Grants (founder only; every mutation is server-authorized, atomic and audited) ---------- */
+  app.get('/api/v1/principals', async (c) => c.json({ principals: await listPrincipals(ctxOf(c)) }))
+  app.get('/api/v1/ventures/:id/grants', async (c) =>
+    c.json({ grants: await listGrants(ctxOf(c), c.req.param('id')) }),
+  )
+  app.post('/api/v1/ventures/:id/grants', async (c) => {
+    const b = obj(await readJson(c))
+    // Venture comes from the URL only; a body-supplied ventureId is ignored.
+    const r = await grantVenturePermissions(ctxOf(c), {
+      principalId: b.principalId,
+      permissions: b.permissions,
+      expiresAt: b.expiresAt || undefined,
+      ventureId: c.req.param('id'),
+    })
+    return c.json(r, 201)
+  })
+  app.post('/api/v1/grants/:id/revoke', async (c) => {
+    await revokeVentureGrant(ctxOf(c), c.req.param('id'))
+    return c.json({ ok: true })
+  })
+
+  /* ---------- Workforce assignment ---------- */
+  app.get('/api/v1/ventures/:id/workforce-options', async (c) =>
+    c.json(await workforceOptions(ctxOf(c), c.req.param('id'))),
+  )
+  app.get('/api/v1/ventures/:id/assignments', async (c) =>
+    c.json({ assignments: await listAssignments(ctxOf(c), c.req.param('id')) }),
+  )
+  app.post('/api/v1/tasks/:id/assign', async (c) => {
+    const b = obj(await readJson(c))
+    const role = str(b.roleCode)
+    const cand = str(b.candidateId)
+    if (!role || !cand) throw new AppError('validation_failed', 'roleCode and candidateId are required')
+    const fn = b.assignmentRole === 'reviewer' ? assignReviewer : assignTask
+    const r = await fn(ctxOf(c), c.req.param('id'), role, cand)
+    return c.json({ assignmentId: r.assignmentId, instanceId: r.instance.id, reused: r.reused }, 201)
+  })
+  app.post('/api/v1/tasks/:id/unassign', async (c) => {
+    const b = obj(await readJson(c))
+    return c.json(
+      await unassignTask(
+        ctxOf(c),
+        c.req.param('id'),
+        b.assignmentRole === 'reviewer' ? 'reviewer' : 'assignee',
+      ),
+    )
+  })
+
+  /* ---------- Bounded MOCK runs (no live provider can be reached) ---------- */
+  app.get('/api/v1/run-scenarios', (c) => c.json({ scenarios: scenarioCatalog(), live: false }))
+  app.post('/api/v1/tasks/:id/runs', async (c) => {
+    const b = obj(await readJson(c))
+    const run = await startMockRun(ctxOf(c), { taskId: c.req.param('id'), scenario: str(b.scenario) })
+    return c.json(await runDetail(ctxOf(c), run.id), 201)
+  })
+  app.get('/api/v1/runs/:id', async (c) => c.json(await runDetail(ctxOf(c), c.req.param('id'))))
+  app.post('/api/v1/runs/:id/request-approval', async (c) => {
+    const a = await requestRunApproval(ctxOf(c), c.req.param('id'))
+    return c.json(presentApproval(a), 201)
+  })
+  app.post('/api/v1/runs/:id/resume', async (c) => {
+    const b = obj(await readJson(c))
+    const key = c.req.header('idempotency-key') ?? ''
+    await resumeMockRun(ctxOf(c), c.req.param('id'), str(b.approvalId), key)
+    return c.json(await runDetail(ctxOf(c), c.req.param('id')))
+  })
+  app.post('/api/v1/runs/:id/cancel', async (c) => {
+    const b = obj(await readJson(c))
+    await cancelMockRun(ctxOf(c), c.req.param('id'), str(b.reason).slice(0, 80) || 'cancelled by user')
+    return c.json(await runDetail(ctxOf(c), c.req.param('id')))
+  })
 
   app.get('/api/v1/approvals', async (c) => {
     const status = c.req.query('status')

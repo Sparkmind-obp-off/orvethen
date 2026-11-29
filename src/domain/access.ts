@@ -56,6 +56,19 @@ async function grantedPermissions(ctx: Ctx, ventureId: string): Promise<Set<stri
   return out
 }
 
+/**
+ * Non-throwing, non-auditing permission probe for OPTIONAL sections of a response (e.g. evidence panels).
+ * It never grants anything: callers must still have passed authorizeVenture for the primary resource.
+ */
+export async function hasVenturePermission(
+  ctx: Ctx,
+  ventureId: string,
+  permission: Permission,
+): Promise<boolean> {
+  if (ctx.orgRole === 'founder' && ctx.actorType === 'human') return true
+  return (await grantedPermissions(ctx, ventureId)).has(permission)
+}
+
 /** Narrow permission set an agent INSTANCE holds inside its own venture. No grant administration, no cross-venture reads. */
 const AGENT_INSTANCE_PERMISSIONS: ReadonlySet<Permission> = new Set([
   'venture:read',

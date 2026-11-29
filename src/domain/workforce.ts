@@ -496,6 +496,81 @@ export async function releaseAssignments(ctx: Ctx, taskId: string): Promise<numb
   return results.length
 }
 
+const UNASSIGNABLE: ReadonlySet<string> = new Set(['draft', 'ready', 'awaiting_approval', 'queued'])
+
+/**
+ * Remove ONE active assignment (assignee or reviewer) from a task.
+ * - Only while the task has not started executing: draft/ready/awaiting_approval/queued.
+ * - Refused while a run for the task is queued/running/awaiting approval (cancel the run first).
+ * - Clearing the assignee, releasing the assignment, idling an instance with no remaining work, and the audit row
+ *   all commit in ONE batch; the task/run state is re-checked inside the transaction.
+ */
+export async function unassignTask(
+  ctx: Ctx,
+  taskId: string,
+  assignmentRole: 'assignee' | 'reviewer' = 'assignee',
+): Promise<{ released: boolean }> {
+  const task = await loadTask(ctx, taskId)
+  await authorizeVenture(ctx, task.venture_id, 'workforce:assign')
+  if (!UNASSIGNABLE.has(task.status))
+    throw new AppError('invalid_transition', `Cannot unassign while the task is ${task.status}`)
+  const a = await ctx.db
+    .prepare(
+      "SELECT id, instance_id FROM assignments WHERE task_id = ? AND assignment_role = ? AND status = 'active' AND organization_id = ?",
+    )
+    .bind(task.id, assignmentRole, ctx.orgId)
+    .first<{ id: string; instance_id: string }>()
+  if (!a) throw new AppError('not_found', `No active ${assignmentRole} on this task`)
+  const open = await ctx.db
+    .prepare(
+      "SELECT COUNT(*) AS n FROM agent_runs WHERE task_id = ? AND organization_id = ? AND status IN ('queued','running','awaiting_approval')",
+    )
+    .bind(task.id, ctx.orgId)
+    .first<{ n: number }>()
+  if ((open?.n ?? 0) > 0)
+    throw new AppError('conflict', 'A run for this task is still open; cancel it before unassigning')
+  const now = nowIso(ctx)
+  const stmts: Stmt[] = [
+    guard(
+      ctx.db,
+      "EXISTS (SELECT 1 FROM tasks WHERE id = ? AND status IN ('draft','ready','awaiting_approval','queued')) AND NOT EXISTS (SELECT 1 FROM agent_runs WHERE task_id = ? AND status IN ('queued','running','awaiting_approval')) AND EXISTS (SELECT 1 FROM assignments WHERE id = ? AND status = 'active')",
+      task.id,
+      task.id,
+      a.id,
+    ),
+    ctx.db
+      .prepare(
+        "UPDATE assignments SET status = 'released', released_at = ? WHERE id = ? AND status = 'active'",
+      )
+      .bind(now, a.id),
+    ctx.db
+      .prepare(
+        "UPDATE agent_instances SET status = 'idle', last_active_at = ? WHERE id = ? AND status = 'active' AND NOT EXISTS (SELECT 1 FROM assignments WHERE instance_id = ? AND status = 'active')",
+      )
+      .bind(now, a.instance_id, a.instance_id),
+  ]
+  if (assignmentRole === 'assignee')
+    stmts.push(
+      ctx.db
+        .prepare('UPDATE tasks SET assignee_instance_id = NULL, updated_at = ? WHERE id = ?')
+        .bind(now, task.id),
+    )
+  await commit(
+    ctx,
+    stmts,
+    {
+      ventureId: task.venture_id,
+      action: `workforce.unassign_${assignmentRole}`,
+      targetType: 'task',
+      targetId: task.id,
+      decision: 'allow',
+      evidenceRef: a.instance_id,
+    },
+    { conflictMessage: 'Task or run changed while unassigning' },
+  )
+  return { released: true }
+}
+
 export async function retireInstance(ctx: Ctx, instanceId: string, reason: string): Promise<InstanceRow> {
   const inst = await ctx.db
     .prepare('SELECT * FROM agent_instances WHERE id = ? AND organization_id = ?')
