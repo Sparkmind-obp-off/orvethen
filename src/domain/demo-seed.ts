@@ -56,6 +56,23 @@ export async function seedDemoWorkspace(db: Db, clock: Clock): Promise<DemoWorks
     permittedDataClasses: ['internal', 'confidential'],
     kpis: ['Forecast accuracy', 'Budget variance'],
   })
+  await createRole(f, {
+    code: 'comms_drafter',
+    title: 'Comms Drafter',
+    tier: 'professional',
+    departmentCode: 'brand',
+    mandate: 'Draft synthetic content and simulate publishing it behind an approval gate',
+    authorityCeiling: 'A3',
+    permittedCapabilities: ['draft.create', 'observe.read', 'publish.public'],
+    permittedDataClasses: ['internal', 'confidential'],
+    reviewerRoleCode: 'research_lead',
+    maxConcurrent: 2,
+  })
+  await registerCandidate(f, {
+    kind: 'agent',
+    displayName: 'Comms Agent (demo)',
+    maxLoad: 3,
+  })
   await registerCandidate(f, {
     kind: 'agent',
     displayName: 'Analyst Agent (demo)',
