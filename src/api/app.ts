@@ -21,6 +21,7 @@ import {
   listAssignments,
   listGrants,
   listPrincipals,
+  myPermissions,
   requestRunApproval,
   resumeMockRun,
   runDetail,
@@ -303,6 +304,7 @@ export function createApp(cfg: AppConfig) {
       actorType: x.actorType,
       organization: org?.name,
       demo: org?.is_demo === 1,
+      mode: cfg.identity ? 'production' : 'local',
     })
   })
 
@@ -367,6 +369,10 @@ export function createApp(cfg: AppConfig) {
     await revokeVentureGrant(ctxOf(c), c.req.param('id'))
     return c.json({ ok: true })
   })
+
+  app.get('/api/v1/ventures/:id/my-permissions', async (c) =>
+    c.json({ permissions: await myPermissions(ctxOf(c), c.req.param('id')) }),
+  )
 
   /* ---------- Workforce assignment ---------- */
   app.get('/api/v1/ventures/:id/workforce-options', async (c) =>

@@ -47,7 +47,9 @@ const req = (
 const get = (p: string, c: string) => req('GET', p, c)
 const post = (p: string, c: string, b: unknown = {}, h: Record<string, string> = {}) =>
   req('POST', p, c, b, h)
-const json = async <T = Record<string, any>>(r: Response): Promise<T> => (await r.json()) as T
+// biome-ignore lint/suspicious/noExplicitAny: test-only loose JSON shape for response assertions
+type Any = any
+const json = async (r: Response): Promise<Any> => await r.json()
 const count = async (sql: string, ...p: unknown[]) =>
   (
     await db
@@ -133,7 +135,7 @@ describe('M9-D2 grants over HTTP', () => {
     expect(rev.status).toBe(200)
     expect((await get(`/api/v1/ventures/${w.ventureB}/tasks`, member)).status).toBe(403)
     const list = await json(await get(`/api/v1/ventures/${w.ventureB}/grants`, founder))
-    expect(list.grants.find((x: any) => x.id === id).state).toBe('revoked')
+    expect(list.grants.find((x: Any) => x.id === id).state).toBe('revoked')
     expect(
       await count(
         "SELECT COUNT(*) AS n FROM audit_events WHERE action IN ('grant.create','grant.revoke') AND target_id = ?",
@@ -160,7 +162,7 @@ describe('M9-D2 grants over HTTP', () => {
     now = new Date('2026-11-28T10:31:00.000Z')
     expect((await get(`/api/v1/ventures/${w.ventureB}/tasks`, member)).status).toBe(403)
     const list = await json(await get(`/api/v1/ventures/${w.ventureB}/grants`, founder))
-    expect(list.grants.some((g: any) => g.state === 'expired')).toBe(true)
+    expect(list.grants.some((g: Any) => g.state === 'expired')).toBe(true)
   })
 
   it('non-founders cannot grant or revoke, and a body ventureId cannot redirect the grant', async () => {
@@ -206,11 +208,26 @@ describe('M9-D2 grants over HTTP', () => {
   })
 })
 
+describe('M9-D2 effective permissions hint', () => {
+  it('reports only the caller own permissions and writes no audit noise', async () => {
+    const before = await count('SELECT COUNT(*) AS n FROM audit_events')
+    const f = await json(await get(`/api/v1/ventures/${w.ventureA}/my-permissions`, founder))
+    expect(f.permissions).toContain('workforce:assign')
+    const e = await json(await get(`/api/v1/ventures/${w.ventureA}/my-permissions`, exec))
+    expect(e.permissions).toContain('task:execute')
+    expect(e.permissions).not.toContain('workforce:assign')
+    const m = await json(await get(`/api/v1/ventures/${w.ventureA}/my-permissions`, member))
+    expect(m.permissions).toEqual([])
+    expect(await count('SELECT COUNT(*) AS n FROM audit_events')).toBe(before)
+    expect((await get('/api/v1/ventures/nope/my-permissions', founder)).status).toBe(404)
+  })
+})
+
 describe('M9-D2 workforce assignment over HTTP', () => {
   it('assign then unassign restores the task and idles the instance, audited', async () => {
     const s = await assigned()
     const a = await json(await get(`/api/v1/ventures/${w.ventureA}/assignments`, founder))
-    expect(a.assignments.some((x: any) => x.task_id === s.taskId && x.assignment_role === 'assignee')).toBe(
+    expect(a.assignments.some((x: Any) => x.task_id === s.taskId && x.assignment_role === 'assignee')).toBe(
       true,
     )
     const t = await db
@@ -285,14 +302,14 @@ describe('M9-D2 bounded mock runs over HTTP', () => {
     expect(d.run.provider_id).toBe('mock-scenario')
     expect(d.pending).toBeNull()
     expect(JSON.parse(d.run.result_json).summary).toMatch(/Synthetic/)
-    expect(d.evidence.some((e: any) => e.action === 'run.create')).toBe(true)
+    expect(d.evidence.some((e: Any) => e.action === 'run.create')).toBe(true)
   })
 
   it('lookup uses a read-only tool without approval', async () => {
     const s = await assigned()
     const d = await json(await post(`/api/v1/tasks/${s.taskId}/runs`, founder, { scenario: 'lookup' }))
     expect(d.run.status).toBe('succeeded')
-    expect(d.steps.some((x: any) => x.kind === 'tool' && x.status === 'completed')).toBe(true)
+    expect(d.steps.some((x: Any) => x.kind === 'tool' && x.status === 'completed')).toBe(true)
   })
 
   it('publish pauses, an agent-raised approval is decided only by the founder, then resumes exactly once', async () => {
@@ -360,8 +377,8 @@ describe('M9-D2 bounded mock runs over HTTP', () => {
     expect(ok.status).toBe(200)
     const done = await json(ok)
     expect(done.run.status).toBe('succeeded')
-    expect(done.steps.find((x: any) => x.tool_name === 'publish_draft').status).toBe('completed')
-    expect(done.evidence.map((e: any) => e.action)).toEqual(
+    expect(done.steps.find((x: Any) => x.tool_name === 'publish_draft').status).toBe('completed')
+    expect(done.evidence.map((e: Any) => e.action)).toEqual(
       expect.arrayContaining(['approval.request', 'approval.approved', 'approval.consume']),
     )
 
@@ -505,7 +522,7 @@ describe('M9-D2 bounded mock runs over HTTP', () => {
   it('scenario catalog states that nothing is live', async () => {
     const c = await json(await get('/api/v1/run-scenarios', founder))
     expect(c.live).toBe(false)
-    expect(c.scenarios.map((x: any) => x.id).sort()).toEqual(['lookup', 'publish', 'summarize'])
+    expect(c.scenarios.map((x: Any) => x.id).sort()).toEqual(['lookup', 'publish', 'summarize'])
   })
 
   it('audit chain stays valid after all flows', async () => {

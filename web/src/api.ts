@@ -4,6 +4,7 @@ export class ApiError extends Error {
     readonly code: string,
     message: string,
     readonly requestId?: string,
+    readonly details?: unknown,
   ) {
     super(message)
   }
@@ -33,12 +34,15 @@ async function call<T>(
     json = null
   }
   if (!res.ok) {
-    const e = (json as { error?: { code: string; message: string; request_id?: string } } | null)?.error
+    const e = (
+      json as { error?: { code: string; message: string; request_id?: string; details?: unknown } } | null
+    )?.error
     throw new ApiError(
       res.status,
       e?.code ?? 'error',
       e?.message ?? `Request failed (${res.status})`,
       e?.request_id,
+      e?.details,
     )
   }
   return json as T
@@ -59,6 +63,7 @@ export interface Me {
   actorType: string
   organization: string
   demo: boolean
+  mode?: 'local' | 'production'
 }
 export interface Venture {
   id: string
@@ -94,6 +99,7 @@ export interface Task {
   max_attempts: number
   last_error: string | null
   requires_review: number
+  assignee_instance_id: string | null
   deadline_at: string | null
   created_at: string
 }

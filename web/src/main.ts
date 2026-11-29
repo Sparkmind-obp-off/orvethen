@@ -9,6 +9,8 @@ import {
   type Task,
 } from './api'
 import { badge, clear, empty, errorBox, h, loading, short, table, toast, when } from './dom'
+import { getPerms, openRunPanel, renderAssignments, renderGrants, taskActions } from './flows'
+import { act, fail } from './ui'
 
 const NAV: Array<[string, string]> = [
   ['#/', 'Founder Home'],
@@ -28,20 +30,6 @@ let cockpit: Cockpit | null = null
 
 const getVenture = () => sessionStorage.getItem('orv_venture') ?? ''
 const setVenture = (id: string) => sessionStorage.setItem('orv_venture', id)
-
-function fail(e: unknown): HTMLElement {
-  if (e instanceof ApiError) return errorBox(`${e.message}${e.requestId ? ` (ref ${e.requestId})` : ''}`)
-  return errorBox('Something went wrong. Please retry.')
-}
-async function act(label: string, fn: () => Promise<unknown>, after?: () => void) {
-  try {
-    await fn()
-    toast(`${label}: done`)
-    after?.()
-  } catch (e) {
-    toast(e instanceof ApiError ? `${label}: ${e.message}` : `${label}: failed`, true)
-  }
-}
 
 /* ------------------------------ Login ------------------------------ */
 async function renderLogin() {
@@ -334,6 +322,8 @@ async function viewVentures(el: HTMLElement) {
       h('button', { class: 'btn primary', type: 'submit' }, 'Create venture'),
     )
     el.append(f)
+    const cur = cockpit.ventures.find((c) => c.venture.id === getVenture())
+    if (cur) await renderGrants(el, cur.venture.id, cur.venture.name)
   }
 }
 
@@ -437,6 +427,7 @@ async function viewWorkforce(el: HTMLElement) {
           )
         : empty('No agent instances exist. They are created only when a task is assigned.'),
     )
+    await renderAssignments(el, v, await getPerms(v))
   } catch (e) {
     el.lastElementChild?.remove()
     el.append(fail(e))
@@ -455,6 +446,7 @@ async function viewTasks(el: HTMLElement) {
   const v = getVenture()
   if (!v) return el.append(empty('Select a venture.'))
   const list = h('div', {}, loading())
+  const perms = await getPerms(v)
   const reload = async () => {
     try {
       const r = await api.get<{ tasks: Task[] }>(`/ventures/${encodeURIComponent(v)}/tasks`)
@@ -475,6 +467,7 @@ async function viewTasks(el: HTMLElement) {
             h(
               'div',
               { class: 'row' },
+              ...taskActions(t, perms, () => void reload()),
               t.status === 'draft'
                 ? h(
                     'button',
@@ -594,7 +587,8 @@ async function viewTasks(el: HTMLElement) {
     ),
     h('button', { class: 'btn primary', type: 'submit' }, 'Create task'),
   )
-  el.append(list, form)
+  el.append(list)
+  if (perms.has('task:create')) el.append(form)
   await reload()
 }
 
@@ -656,7 +650,16 @@ async function viewRuntime(el: HTMLElement) {
             'Recent agent runs for this venture',
             ['Run', 'Status', 'Provider', 'Steps', 'Tokens', 'Stop reason', 'Created'],
             runs.runs.map((r) => [
-              h('span', { class: 'mono' }, short(r.id, 16)),
+              h(
+                'button',
+                {
+                  class: 'btn small',
+                  type: 'button',
+                  'aria-label': `Open run ${short(r.id, 16)}`,
+                  onclick: () => void openRunPanel(r.id, me?.role === 'founder', () => void route()),
+                },
+                short(r.id, 16),
+              ),
               badge(r.status),
               r.provider_id,
               `${r.step_count}/${r.max_steps}`,

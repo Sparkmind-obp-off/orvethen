@@ -442,3 +442,85 @@ textarea {
     transition: background .15s, border-color .15s;
   }
 }
+
+/* ---- dialogs, forms and run panel (M9-D2) ---- */
+dialog.dlg {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+  padding: 20px;
+  width: min(520px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow: auto;
+}
+dialog.dlg.wide {
+  width: min(860px, calc(100vw - 24px));
+}
+dialog.dlg::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+dialog.dlg h2 {
+  margin: 0 0 8px;
+  font-size: 1.15rem;
+}
+.dlg-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.dlg-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+dialog.dlg form.stack {
+  max-width: none;
+}
+.stack {
+  display: grid;
+  gap: 12px;
+}
+fieldset {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 12px;
+  display: grid;
+  gap: 4px;
+}
+legend {
+  padding: 0 6px;
+  color: var(--ink-3);
+  font-size: .85rem;
+}
+label.check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 32px;
+}
+label.check input {
+  width: 18px;
+  height: 18px;
+}
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 860px) {
+  dialog.dlg {
+    padding: 14px;
+  }
+  .dlg-actions .btn {
+    flex: 1 1 auto;
+  }
+  .kv {
+    grid-template-columns: 1fr;
+  }
+  .kv dt {
+    margin-top: 6px;
+  }
+}

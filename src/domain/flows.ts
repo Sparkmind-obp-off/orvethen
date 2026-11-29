@@ -2,7 +2,7 @@ import type { Ctx } from '../lib/context'
 import { requireFounder } from '../lib/context'
 import { AppError } from '../lib/errors'
 import { hashPayload } from '../lib/hash'
-import { authorizeVenture, hasVenturePermission } from './access'
+import { PERMISSIONS, authorizeVenture, hasVenturePermission } from './access'
 import { requestApproval, type ApprovalRow } from './approvals'
 import {
   MOCK_PROMPT_NAME,
@@ -16,6 +16,21 @@ import { redactSecrets, truncate } from '../runtime/redact'
 import { cancelRun, executeRun, getRun, recordPrompt, startRun, type RunRow } from '../runtime/runner'
 import type { AuditRow } from './audit'
 import type { InstanceRow } from './workforce'
+
+/**
+ * The caller's OWN effective permissions on a venture, for the UI to decide which controls to show.
+ * Read-only and non-auditing (no deny noise). It is a display hint only: every mutation is still authorized server-side.
+ */
+export async function myPermissions(ctx: Ctx, ventureId: string): Promise<string[]> {
+  const v = await ctx.db
+    .prepare('SELECT id FROM ventures WHERE id = ? AND organization_id = ?')
+    .bind(ventureId, ctx.orgId)
+    .first()
+  if (!v) throw new AppError('not_found', 'Venture not found')
+  const out: string[] = []
+  for (const p of PERMISSIONS) if (await hasVenturePermission(ctx, ventureId, p)) out.push(p)
+  return out
+}
 
 /* ------------------------------ Grants (founder) ------------------------------ */
 
@@ -93,9 +108,10 @@ export async function listAssignments(ctx: Ctx, ventureId: string) {
   await authorizeVenture(ctx, ventureId, 'workforce:read')
   const { results } = await ctx.db
     .prepare(
-      `SELECT a.id, a.task_id, a.assignment_role, a.instance_id, a.created_at, r.code AS role_code, r.title AS role_title,
+      `SELECT a.id, a.task_id, t.title AS task_title, t.status AS task_status, a.assignment_role, a.instance_id, a.created_at,
+              r.code AS role_code, r.title AS role_title,
               c.display_name AS candidate_name, i.status AS instance_status, i.authority_ceiling
-       FROM assignments a JOIN agent_instances i ON i.id = a.instance_id
+       FROM assignments a JOIN agent_instances i ON i.id = a.instance_id JOIN tasks t ON t.id = a.task_id
        JOIN role_definitions r ON r.id = i.role_id JOIN workforce_candidates c ON c.id = i.candidate_id
        WHERE a.organization_id = ? AND a.venture_id = ? AND a.status = 'active' ORDER BY a.created_at, a.id`,
     )
