@@ -56,3 +56,12 @@ Backup (`d1 export --remote`) -> migrations apply -> `wrangler deploy` -> verify
 
 ## 6. Audit-anchor operation
 Checkpoints are HMAC-signed and written create-only to the anchor repo; the guard locks writes (423) on a detected rewrite or an unreachable anchor. Rotate `ANCHOR_SIGNING_KEY` only with a recorded cut-over checkpoint.
+
+## 7. Deployment record
+| Date | Commit (main) | Worker version | Notes |
+|---|---|---|---|
+| 2026-11-29 | see `git log` (release commit) | see `wrangler deployments list --config wrangler.production.jsonc` | first deploy; D1 `orvethen-production` fbee5e70; write-locked (no anchor, risk not accepted) |
+
+Preflight for this mode: `npm run preflight:prod -- --secrets-file <file> --allow-write-lock`. Once the founder decides the
+anchor, upload `ANCHOR_REPO`/`ANCHOR_TOKEN`/`ANCHOR_SIGNING_KEY` (or `ANCHOR_RISK_ACCEPTED`) with `wrangler secret put` and
+redeploy; no code change is needed.
