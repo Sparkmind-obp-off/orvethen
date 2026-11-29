@@ -32,7 +32,8 @@ Scope: repository at the commit containing this file. Evidence = automated tests
 ## Residual risks and open items
 1. Audit anchor is not operational: needs repo + token + signing key from the founder, or a written risk acceptance. Without either, production writes are locked by design. The audit chain is tamper-evident, not tamper-proof, until anchored.
 2. Access JWT verification has been unit-tested against locally generated keys only; it has not been exercised against the real team domain.
-3. Cloudflare Access protects the hostname only once an Access application is created; none exists for `orvethen.biz.id` yet.
+3. Cloudflare Access application for `orvethen.biz.id` exists since 2026-11-29 (app id `1e3f9578-651c-4e65-9405-cb92b9859b00`) with ZERO allow policies (deny-all) until founder emails are confirmed. No DNS record / Worker exists yet, so the hostname does not resolve.
 4. Free-plan D1 cap (10 databases) is already reached on the account.
 5. `/me/my-permissions` is a UI hint only; all mutations are re-authorized server-side.
 6. Verified locally only; no production smoke test was possible.
+7. Release gate: `npm run preflight:prod` (read-only) must pass before `wrangler deploy`; it refuses a placeholder D1 id, a dirty tree, missing/partial secrets, `DEV_AUTH`/`ORVETHEN_ENV`, a missing Access app, or allow policies that are not explicit emails.

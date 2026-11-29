@@ -16,7 +16,9 @@
     "build": "npm run typecheck && npm run build:web",
     "check": "npm run lint && npm run typecheck && npm run test && npm run build:web",
     "db:migrate:local": "wrangler d1 migrations apply orvethen-local --local",
-    "dev:local": "npm run build:web && npm run db:migrate:local && wrangler dev --local --port 8787"
+    "dev:local": "npm run build:web && npm run db:migrate:local && wrangler dev --local --port 8787",
+    "preflight:prod": "node scripts/preflight-production.mjs",
+    "smoke:browser": "node scripts/browser-smoke.mjs"
   },
   "dependencies": {
     "hono": "^4.6.0",

@@ -59,7 +59,7 @@ It is not a bundle of project-specific automations, a chatbot or a fixed collect
 
 ## Status
 
-**Stage: M0-M9 implemented and tested locally; NOT deployed. Production deployment is BLOCKED on founder inputs (see below).**
+**Stage: M0-M9 implemented and tested locally (re-verified 2026-11-29: 320/320 tests, 14/14 browser smoke, production dry-run bundle OK); NOT deployed. Cloudflare Access app for `orvethen.biz.id` created deny-all. Production deployment is BLOCKED on founder inputs (D1 slot, founder email, audit-anchor decision) - see the [readiness checklist](docs/operations/PRODUCTION-READINESS-CHECKLIST.md).**
 
 - Control plane, deterministic policy, payload-bound approvals, hash-chained audit, task engine, workforce, bounded runtime (mock providers only), capability registry, cockpit UI.
 - M9: Cloudflare Access identity (fail-closed), D1 rate limiter, audit anchor + integrity guard, atomic D1 writes, cockpit workflows (grant/revoke, assign/unassign, start mock run, approve and resume), reconciled data contracts.

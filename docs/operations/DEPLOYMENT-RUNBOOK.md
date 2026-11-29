@@ -25,12 +25,18 @@ Set with: `printf '%s' "$VALUE" | npx wrangler secret put NAME --config wrangler
 ## 2. First deploy
 ```bash
 npm ci && npm run check && npm audit
-npx wrangler d1 create orvethen-production            # then put the printed id in wrangler.production.jsonc
+npx wrangler d1 create orvethen-production   # needs a free D1 slot (account at 10/10 on 2026-11-29)            # then put the printed id in wrangler.production.jsonc
 npx wrangler d1 export orvethen-production --remote --output backup-pre.sql   # backup (empty on first deploy)
 npx wrangler d1 migrations apply orvethen-production --remote --config wrangler.production.jsonc
 # create Access app for orvethen.biz.id (allow = founder emails only), record AUD, set secrets (section 1)
-npx wrangler deploy --config wrangler.production.jsonc
+npm run preflight:prod -- --secrets-file /secure/path/outside/repo/orvethen-secrets.json   # all gates must PASS
+npx wrangler deploy --config wrangler.production.jsonc --secrets-file /secure/path/outside/repo/orvethen-secrets.json
+shred -u /secure/path/outside/repo/orvethen-secrets.json
 ```
+`--secrets-file` uploads secrets atomically with the first version, so the Worker is never live without config
+(`wrangler secret put` before the first deploy would otherwise create a script without assets).
+The Access application already exists (deny-all, app id `1e3f9578-651c-4e65-9405-cb92b9859b00`); add one allow policy
+with `include: [{ email: { email: <founder> } }]` per founder email, then copy its `aud` into `ACCESS_AUD`.
 Create the Access application BEFORE the first deploy so the hostname is never public. Migrations are additive-only
 (enforced by test); there is no down-migration, so rollback of schema = restore from backup.
 
