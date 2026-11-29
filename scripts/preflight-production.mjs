@@ -77,12 +77,24 @@ if (sfIdx > 0) {
     FORBIDDEN.every((k) => !(k in s)),
   )
   const parts = ANCHOR.filter((k) => s[k]).length
-  const anchorOk = parts === 3 || (parts === 0 && s.ANCHOR_RISK_ACCEPTED === 'I_ACCEPT_UNANCHORED_AUDIT_RISK')
+  const accepted = s.ANCHOR_RISK_ACCEPTED === 'I_ACCEPT_UNANCHORED_AUDIT_RISK'
+  // --allow-write-lock: deliberate deploy with neither anchor nor recorded acceptance. IntegrityGuard then reports
+  // `unconfigured` and every consequential write answers 423 (read-only production). Never a silent default.
+  const writeLock = parts === 0 && !accepted && process.argv.includes('--allow-write-lock')
   gate(
-    'audit anchor fully configured OR founder risk acceptance recorded',
-    anchorOk,
-    parts === 3 ? 'anchor' : parts === 0 ? 'no anchor' : 'PARTIAL anchor config',
+    'audit anchor configured, founder risk acceptance recorded, or write-lock mode chosen explicitly',
+    parts === 3 || (parts === 0 && accepted) || writeLock,
+    parts === 3
+      ? 'anchor'
+      : parts > 0
+        ? 'PARTIAL anchor config'
+        : accepted
+          ? 'risk accepted by founder'
+          : writeLock
+            ? 'WRITE-LOCKED: consequential writes will return 423'
+            : 'no anchor',
   )
+  if (accepted && parts > 0) gate('risk acceptance not combined with an anchor', false)
   if (s.SESSION_SECRET && s.ANCHOR_SIGNING_KEY)
     gate('ANCHOR_SIGNING_KEY differs from SESSION_SECRET', s.SESSION_SECRET !== s.ANCHOR_SIGNING_KEY)
 }

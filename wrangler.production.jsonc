@@ -23,9 +23,8 @@
     {
       "binding": "DB",
       "database_name": "orvethen-production",
-      // Replace with the id printed by `wrangler d1 create orvethen-production` before the first deploy.
-      // Deploy tooling refuses to run while this placeholder is present.
-      "database_id": "REPLACE_WITH_PRODUCTION_D1_ID",
+      // Created 2026-11-29 with `wrangler d1 create orvethen-production` (dedicated to ORVETHEN, Free plan).
+      "database_id": "fbee5e70-1650-4c44-9f5e-596d4d326816",
       "migrations_dir": "migrations"
     }
   ]
